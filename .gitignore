@@ -1,0 +1,26 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+crash.log
+crash.*.log
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+*.tfplan
+
+# Ansible (collections are installed from requirements.yml)
+ansible/collections/
+*.retry
+
+# Secrets / credentials
+.env
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+kubeconfig*
+*.kubeconfig

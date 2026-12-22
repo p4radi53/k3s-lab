@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Main node first boot (run once by cloud-init): join Tailscale so the node is reachable
+# without any public SSH port. Everything else (hardening, k3s) is done later over Tailscale.
+#
+# Rendered by Terraform templatefile(): dollar-brace placeholders are Terraform variables.
+# For a bash variable, double the dollar sign so Terraform leaves it alone.
+set -euo pipefail
+
+# Tailscale apt repo (Ubuntu 24.04 "noble")
+curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
+  -o /usr/share/keyrings/tailscale-archive-keyring.gpg
+curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
+  -o /etc/apt/sources.list.d/tailscale.list
+
+apt-get update
+DEBIAN_FRONTEND=noninteractive apt-get install -y "tailscale=${tailscale_version}"
+
+# Keep the pinned version; upgrades happen deliberately, not via unattended-upgrades.
+apt-mark hold tailscale
+systemctl enable --now tailscaled
+
+tailscale up \
+  --auth-key='${tailscale_auth_key}' \
+  --hostname='${hostname}' \
+  --advertise-tags=tag:k3s
+
+# The one-off key is spent now; remove local copies of this script anyway.
+rm -f /var/lib/cloud/instance/user-data.txt /var/lib/cloud/instance/user-data.txt.i
