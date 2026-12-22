@@ -1,0 +1,117 @@
+# Step 4c: install k3s. Server on main, agents on workers. Node traffic on the private network.
+#
+#   ansible-playbook k3s.yml
+#
+# Built-in cloud controller is off (Hetzner's CCM replaces it in step 5). Until then nodes keep
+# the "uninitialized" taint, so regular pods (coredns, traefik, metrics-server) stay Pending.
+- name: k3s server
+  hosts: k3s_main
+  become: true
+  vars:
+    k3s_version: v1.37.4+k3s1
+  tasks:
+    - name: k3s config directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: "0755"
+
+    - name: k3s server config
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+        content: |
+          node-ip: {{ private_ip }}
+          advertise-address: {{ private_ip }}
+          flannel-iface: enp7s0
+          tls-san:
+            - {{ inventory_hostname }}        # kubectl over Tailscale (MagicDNS name)
+          disable-cloud-controller: true    # Hetzner CCM instead (step 5)
+          disable:
+            - servicelb                     # needs the built-in CCM anyway; Traefik uses hostPort
+          kubelet-arg:
+            - cloud-provider=external
+          secrets-encryption: true
+          write-kubeconfig-mode: "0600"
+
+    - name: Install k3s server (pinned)
+      ansible.builtin.shell: >-
+        curl -sfL "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
+        | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -s - server
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Wait for the API server
+      ansible.builtin.command: k3s kubectl get --raw /readyz
+      register: readyz
+      until: readyz.stdout == "ok"
+      retries: 30
+      delay: 5
+      changed_when: false
+
+    - name: Read join token
+      ansible.builtin.slurp:
+        src: /var/lib/rancher/k3s/server/node-token
+      register: k3s_token_file
+      no_log: true
+
+    - name: Read admin kubeconfig
+      ansible.builtin.slurp:
+        src: /etc/rancher/k3s/k3s.yaml
+      register: k3s_kubeconfig
+      no_log: true
+
+    - name: Save kubeconfig on this Mac (~/.kube/k3s-lab.yaml, outside the repo)
+      ansible.builtin.copy:
+        dest: "~/.kube/k3s-lab.yaml"
+        mode: "0600"
+        content: >-
+          {{ k3s_kubeconfig.content | b64decode
+             | replace('https://127.0.0.1:6443', 'https://' ~ inventory_hostname ~ ':6443')
+             | replace(': default', ': k3s-lab') }}
+      delegate_to: localhost
+      become: false
+      no_log: true
+
+- name: k3s agents
+  hosts: k3s_workers
+  become: true
+  vars:
+    k3s_version: v1.37.4+k3s1
+    k3s_server: "{{ groups['k3s_main'][0] }}"
+  tasks:
+    - name: k3s config directory
+      ansible.builtin.file:
+        path: /etc/rancher/k3s
+        state: directory
+        mode: "0755"
+
+    - name: k3s agent config
+      ansible.builtin.copy:
+        dest: /etc/rancher/k3s/config.yaml
+        mode: "0600"
+        content: |
+          server: https://{{ hostvars[k3s_server].private_ip }}:6443
+          token: {{ hostvars[k3s_server].k3s_token_file.content | b64decode | trim }}
+          node-ip: {{ private_ip }}
+          flannel-iface: enp7s0
+          kubelet-arg:
+            - cloud-provider=external
+      no_log: true
+
+    # The agent only reports "started" to systemd once the uninitialized taint is gone,
+    # i.e. after Hetzner's CCM runs (step 5). So install without starting, then start
+    # without waiting; otherwise the install script blocks forever.
+    - name: Install k3s agent (pinned, not started)
+      ansible.builtin.shell: >-
+        curl -sfL "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
+        | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_SKIP_START=true sh -s - agent
+      args:
+        creates: /usr/local/bin/k3s
+
+    - name: Start k3s agent (don't wait for ready)
+      ansible.builtin.systemd_service:
+        name: k3s-agent
+        enabled: true
+        state: started
+        no_block: true
