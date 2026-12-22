@@ -1,0 +1,19 @@
+# Static inventory for the fixed nodes. Must match terraform/servers.tf.
+# Main is reached over Tailscale (MagicDNS name); workers only through main (ProxyJump).
+all:
+  vars:
+    # After harden.yml, root login is off. Bootstrap a fresh node with: -e ansible_user=root
+    ansible_user: ops
+  children:
+    k3s_main:
+      hosts:
+        k3s-lab-main:
+          ansible_host: k3s-lab-main
+          private_ip: 10.0.1.10
+    k3s_workers:
+      vars:
+        ansible_ssh_common_args: "-o ProxyJump={{ ansible_user }}@k3s-lab-main"
+      hosts:
+        k3s-lab-worker-1:
+          ansible_host: 10.0.1.20
+          private_ip: 10.0.1.20

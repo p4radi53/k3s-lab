@@ -1,0 +1,35 @@
+# Read-only checks before changing anything. Fails loudly instead of building a broken cluster.
+- name: Pre-flight checks
+  hosts: all
+  gather_facts: true
+  tasks:
+    - name: OS is Ubuntu 24.04
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['distribution'] == "Ubuntu"
+          - ansible_facts['distribution_version'] == "24.04"
+        fail_msg: >-
+          Expected Ubuntu 24.04, got
+          {{ ansible_facts['distribution'] }} {{ ansible_facts['distribution_version'] }}
+
+    # Hetzner metadata can miss the private network at first boot (seen on main once).
+    - name: Private network address is present
+      ansible.builtin.assert:
+        that:
+          - private_ip in ansible_facts['all_ipv4_addresses']
+        fail_msg: >-
+          {{ private_ip }} not configured on {{ inventory_hostname }}
+          (found {{ ansible_facts['all_ipv4_addresses'] | join(', ') }}). The private NIC is down,
+          probably the Hetzner first-boot metadata race: replace the node or configure it by hand.
+        success_msg: "{{ private_ip }} is up"
+
+    - name: Nodes can reach each other over the private network
+      ansible.builtin.command: "ping -c1 -W2 {{ hostvars[item].private_ip }}"
+      loop: "{{ groups['all'] | difference([inventory_hostname]) }}"
+      changed_when: false
+
+    - name: At least 3.5 GB of memory
+      ansible.builtin.assert:
+        that:
+          - ansible_facts['memtotal_mb'] >= 3500
+        fail_msg: "Only {{ ansible_facts['memtotal_mb'] }} MB of memory"
