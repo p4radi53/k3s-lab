@@ -36,6 +36,33 @@ alertmanager:
     resources:
       requests: {cpu: 10m, memory: 32Mi}
       limits: {memory: 64Mi}
+    # Slack incoming-webhook URL, created by hand (never in Git):
+    #   kubectl -n monitoring create secret generic alertmanager-slack --from-file=webhook-url=...
+    # Mounted at /etc/alertmanager/secrets/alertmanager-slack/. The pod won't start without it.
+    secrets: [alertmanager-slack]
+  # Helm merges this into the chart's default config: global and inhibit_rules stay as they are,
+  # route keys are overridden, the receivers list is replaced.
+  config:
+    route:
+      receiver: slack
+      routes:
+        - receiver: "null"   # always firing on purpose (pipeline heartbeat); a dead man's switch later
+          matchers: [alertname = "Watchdog"]
+        - receiver: "null"   # info alerts are context for other alerts, not worth a message
+          matchers: [severity = "info"]
+    receivers:
+      - name: "null"
+      - name: slack
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-slack/webhook-url
+            channel: "#alerts"   # an incoming webhook always posts to its own channel; kept for clarity
+            send_resolved: true  # also post when an alert clears
+            # The default Slack text is empty, so the message would show only a title.
+            title: '[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] {{ .CommonLabels.alertname }}'
+            text: |-
+              {{ range .Alerts }}*{{ .Labels.severity }}* {{ with .Labels.namespace }}`{{ . }}` {{ end }}{{ .Annotations.summary }}
+              {{ with .Annotations.description }}{{ . }}
+              {{ end }}{{ end }}
 
 grafana:
   nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}
