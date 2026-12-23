@@ -38,9 +38,9 @@
             name: hcloud
             namespace: kube-system
           type: Opaque
-          stringData:
-            token: {{ lookup('ansible.builtin.env', 'HCLOUD_TOKEN') | to_json }}
-            network: {{ hcloud_network }}
+          data:   # not stringData: that is never stored, so apply would always report "configured"
+            token: {{ lookup('ansible.builtin.env', 'HCLOUD_TOKEN') | b64encode }}
+            network: {{ hcloud_network | b64encode }}
       register: secret
       changed_when: "'unchanged' not in secret.stdout"
       no_log: true
