@@ -1,0 +1,19 @@
+# cert-manager Helm values (applied by Argo CD: kubernetes/argocd/cert-manager.yaml).
+# Small requests so the scheduler accounts for it on 4 GB nodes; no CPU limits.
+crds:
+  enabled: true   # chart installs and upgrades the CRDs
+  keep: true      # deleting the app does not delete every Certificate in the cluster
+
+resources:
+  requests: {cpu: 10m, memory: 48Mi}
+  limits: {memory: 128Mi}
+
+webhook:
+  resources:
+    requests: {cpu: 10m, memory: 24Mi}
+    limits: {memory: 64Mi}
+
+cainjector:
+  resources:
+    requests: {cpu: 10m, memory: 48Mi}
+    limits: {memory: 128Mi}

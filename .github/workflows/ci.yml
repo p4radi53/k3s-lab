@@ -71,6 +71,12 @@ jobs:
           helm template hcloud-csi hcloud/hcloud-csi --version 2.25.0 -n kube-system \
             -f kubernetes/hcloud-csi/values.yaml \
             | kubeconform -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS" -
+      - name: cert-manager chart with our values
+        run: |
+          helm repo add jetstack https://charts.jetstack.io
+          helm template cert-manager jetstack/cert-manager --version v1.22.0 -n cert-manager \
+            -f kubernetes/cert-manager/values.yaml \
+            | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
 
   shell:
     runs-on: ubuntu-24.04

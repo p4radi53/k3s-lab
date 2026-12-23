@@ -1,0 +1,23 @@
+# ClusterIssuers live apart from the cert-manager chart: their CRDs must exist first.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cluster-issuers
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/p4radi53/k3s-lab.git
+    targetRevision: main
+    path: kubernetes/cluster-issuers
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - SkipDryRunOnMissingResource=true   # don't fail before cert-manager's CRDs exist
+    retry:
+      limit: 10
+      backoff: {duration: 30s, factor: 2, maxDuration: 5m}
