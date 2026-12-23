@@ -43,3 +43,8 @@ metrics, Loki for logs, Alloy to ship them. Grafana is reachable on the tailnet
 ### 2026-12-23 · Grafana queries Loki directly
 - **Decision:** the Loki datasource points at `loki.monitoring.svc.cluster.local:3100`, no gateway.
 - **Why:** one less pod; there is no multi-tenancy or auth to enforce.
+
+### 2026-12-23 · Operator webhook certs from cert-manager, not Helm-hook Jobs
+- **Decision:** `prometheusOperator.admissionWebhooks.certManager.enabled: true`.
+- **Why:** under Argo CD the chart's admission create/patch hook Jobs (and their RBAC) were
+  re-created on every sync, so the controller refreshed `monitoring` every ~2s at ~1.2 CPU.

@@ -102,6 +102,10 @@ prometheusOperator:
   resources:
     requests: {cpu: 10m, memory: 48Mi}
     limits: {memory: 128Mi}
+  # Webhook TLS from cert-manager (Issuer + Certificate, caBundle injected by cainjector) instead of
+  # the chart's Helm-hook Jobs: Argo CD kept re-creating those hooks and refreshed the app every ~2s.
+  admissionWebhooks:
+    certManager: {enabled: true}
 
 kube-state-metrics:
   nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}
