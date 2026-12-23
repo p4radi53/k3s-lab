@@ -1,6 +1,7 @@
 # Hetzner CSI driver: hcloud-volumes StorageClass. Token comes from Secret kube-system/hcloud
-# (chart default), created by ansible/bootstrap.yml. Argo CD takes this over in phase 2.
+# (chart default), created by ansible/bootstrap.yml.
 #
+# Applied by Argo CD (kubernetes/argocd/hcloud-csi.yaml). Manual install, before Argo CD:
 #   helm repo add hcloud https://charts.hetzner.cloud && helm repo update hcloud
 #   helm upgrade --install hcloud-csi hcloud/hcloud-csi --version 2.25.0 \
 #     -n kube-system -f kubernetes/hcloud-csi/values.yaml

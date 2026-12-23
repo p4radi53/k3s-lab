@@ -1,0 +1,26 @@
+# Hetzner CSI driver: chart from Hetzner's repo, values from this Git repo.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: hcloud-csi
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://charts.hetzner.cloud
+      chart: hcloud-csi
+      targetRevision: 2.25.0
+      helm:
+        releaseName: hcloud-csi   # same name as the earlier manual helm install, so resources match
+        valueFiles:
+          - $values/kubernetes/hcloud-csi/values.yaml
+    - repoURL: https://github.com/p4radi53/k3s-lab.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

@@ -1,0 +1,19 @@
+# Overrides for the k3s-bundled Traefik (kubernetes/traefik/).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik-config
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/p4radi53/k3s-lab.git
+    targetRevision: main
+    path: kubernetes/traefik
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true

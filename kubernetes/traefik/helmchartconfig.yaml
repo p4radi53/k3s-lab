@@ -1,6 +1,6 @@
 # Overrides for the Traefik chart bundled with k3s: hostPort 80/443 on main, no LoadBalancer.
 #
-#   kubectl apply -f kubernetes/traefik/helmchartconfig.yaml
+# Applied by Argo CD (kubernetes/argocd/traefik-config.yaml).
 apiVersion: helm.cattle.io/v1
 kind: HelmChartConfig
 metadata:

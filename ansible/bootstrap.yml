@@ -8,12 +8,16 @@
 # - Hetzner CCM via k3s's helm-controller: sets node IPs/labels, removes the "uninitialized"
 #   taint. Until it runs no ordinary pod (Argo CD included) can schedule, hence bootstrap.
 #   Routes off (flannel VXLAN does pod networking), load balancers off (no paid LB).
+# - Argo CD (trimmed: no Dex, notifications or ApplicationSet) plus one root Application
+#   that syncs kubernetes/argocd/ from GitHub ("app of apps"). From here on, Git drives.
 - name: Cluster bootstrap
   hosts: k3s_main
   become: true
   vars:
     hcloud_network: k3s-lab
     ccm_chart_version: 1.39.3
+    argocd_chart_version: 10.20.13   # Argo CD v3.6.7
+    git_repo: https://github.com/p4radi53/k3s-lab.git
     manifests_dir: /var/lib/rancher/k3s/server/manifests
   tasks:
     - name: Require HCLOUD_TOKEN in the environment
@@ -68,3 +72,65 @@
                   value: "false"
                 HCLOUD_LOAD_BALANCERS_ENABLED:
                   value: "false"
+
+    - name: Argo CD (HelmChart)
+      ansible.builtin.copy:
+        dest: "{{ manifests_dir }}/argocd.yaml"
+        mode: "0600"
+        content: |
+          apiVersion: helm.cattle.io/v1
+          kind: HelmChart
+          metadata:
+            name: argo-cd
+            namespace: kube-system
+          spec:
+            repo: https://argoproj.github.io/argo-helm
+            chart: argo-cd
+            version: {{ argocd_chart_version }}
+            targetNamespace: argocd
+            createNamespace: true
+            valuesContent: |-
+              fullnameOverride: argocd   # argocd-server etc., not argo-cd-argocd-server
+              dex:
+                enabled: false         # SSO; the built-in admin account is enough
+              notifications:
+                enabled: false         # alerts come from Prometheus in phase 3
+              applicationSet:
+                replicas: 0            # app of apps instead of generated apps
+              configs:
+                params:
+                  server.insecure: true  # UI only via port-forward / Tailscale, no TLS needed inside
+
+    - name: Wait for the Argo CD Application CRD
+      ansible.builtin.command: k3s kubectl wait --for condition=established --timeout=10s crd/applications.argoproj.io
+      register: argocd_crd
+      until: argocd_crd.rc == 0
+      retries: 30
+      delay: 10
+      changed_when: false
+      check_mode: false
+
+    - name: Root Application (app of apps)
+      ansible.builtin.command:
+        cmd: k3s kubectl apply -f -
+        stdin: |
+          apiVersion: argoproj.io/v1alpha1
+          kind: Application
+          metadata:
+            name: root
+            namespace: argocd
+          spec:
+            project: default
+            source:
+              repoURL: {{ git_repo }}
+              targetRevision: main
+              path: kubernetes/argocd
+            destination:
+              server: https://kubernetes.default.svc
+              namespace: argocd
+            syncPolicy:
+              automated:
+                prune: true
+                selfHeal: true
+      register: root_app
+      changed_when: "'unchanged' not in root_app.stdout"
