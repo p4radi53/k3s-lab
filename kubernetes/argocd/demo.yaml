@@ -1,0 +1,21 @@
+# Demo FastAPI app (app/ → ghcr.io/p4radi53/k3s-lab-demo → kubernetes/demo/).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: demo
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/p4radi53/k3s-lab.git
+    targetRevision: main
+    path: kubernetes/demo
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: demo
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

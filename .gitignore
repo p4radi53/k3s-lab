@@ -24,3 +24,8 @@ id_rsa*
 id_ed25519*
 kubeconfig*
 *.kubeconfig
+
+# Python
+__pycache__/
+*.pyc
+.venv/
