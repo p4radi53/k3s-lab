@@ -83,6 +83,18 @@ jobs:
           helm template kps prometheus-community/kube-prometheus-stack --version 96.9.4 -n monitoring \
             -f kubernetes/monitoring/values.yaml \
             | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
+      - name: loki chart with our values
+        run: |
+          helm repo add grafana-community https://grafana-community.github.io/helm-charts
+          helm template loki grafana-community/loki --version 22.6.0 -n monitoring \
+            -f kubernetes/loki/values.yaml \
+            | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
+      - name: alloy chart with our values
+        run: |
+          helm repo add grafana https://grafana.github.io/helm-charts
+          helm template alloy grafana/alloy --version 1.17.0 -n monitoring \
+            -f kubernetes/alloy/values.yaml \
+            | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
 
   shell:
     runs-on: ubuntu-24.04

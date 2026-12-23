@@ -49,6 +49,14 @@ grafana:
     userKey: admin-user
     passwordKey: admin-password
   # No persistence: dashboards and datasources come from Git (ConfigMaps picked up by the sidecar).
+  # Logs (kubernetes/loki): Grafana queries Loki's Service directly, no gateway.
+  additionalDataSources:
+    - name: Loki
+      uid: loki
+      type: loki
+      access: proxy
+      url: http://loki.monitoring.svc.cluster.local:3100
+      editable: false
 
 prometheusOperator:
   nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}

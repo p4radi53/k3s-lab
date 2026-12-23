@@ -1,0 +1,68 @@
+# Loki Helm values (applied by Argo CD: kubernetes/argocd/loki.yaml). Chart: grafana-community/loki.
+# Monolithic mode: one pod runs every Loki component, chunks + index on a local volume.
+# Enough for a lab (well under 100 GB/day); scaling out would need object storage.
+
+deploymentMode: Monolithic
+
+loki:
+  auth_enabled: false           # single tenant ("fake"); no X-Scope-OrgID header needed
+  commonConfig:
+    replication_factor: 1       # one replica, nothing to replicate to
+  storage:
+    type: filesystem
+  schemaConfig:
+    configs:
+      - from: "2026-12-01"
+        store: tsdb
+        object_store: filesystem
+        schema: v13
+        index:
+          prefix: index_
+          period: 24h           # tsdb requires 24h tables
+  # Retention is enforced by the compactor (runs inside the single binary).
+  compactor:
+    retention_enabled: true
+    delete_request_store: filesystem
+  limits_config:
+    retention_period: 168h      # 7 days, like Prometheus
+  ui:
+    enabled: false
+
+singleBinary:
+  replicas: 1
+  sidecar: false                # rules sidecar: no Loki alert rules from ConfigMaps yet
+  nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}
+  resources:
+    requests: {cpu: 50m, memory: 256Mi}
+    limits: {memory: 768Mi}
+  persistence:
+    enabled: true
+    storageClass: hcloud-volumes
+    size: 10Gi                  # Hetzner minimum
+
+# Simple-scalable / distributed components: unused in Monolithic mode.
+backend: {replicas: 0}
+read: {replicas: 0}
+write: {replicas: 0}
+ingester: {replicas: 0}
+querier: {replicas: 0}
+queryFrontend: {replicas: 0}
+queryScheduler: {replicas: 0}
+distributor: {replicas: 0}
+compactor: {replicas: 0}
+indexGateway: {replicas: 0}
+bloomPlanner: {replicas: 0}
+bloomBuilder: {replicas: 0}
+bloomGateway: {replicas: 0}
+
+# Extras a lab doesn't need.
+gateway: {enabled: false}       # Grafana and Alloy talk to loki:3100 directly
+chunksCache: {enabled: false}   # memcached; the default reserves several GB of memory
+resultsCache: {enabled: false}
+memcached: {enabled: false}     # the built-in memcached both caches would use
+lokiCanary: {enabled: false}    # synthetic log writer/checker
+test: {enabled: false}          # helm test pod (needs the canary)
+
+monitoring:
+  serviceMonitor:
+    enabled: true               # only a scrape config for Prometheus, no extra pods
