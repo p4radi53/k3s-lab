@@ -1,0 +1,64 @@
+# traefik-internal Helm values (applied by Argo CD: kubernetes/argocd/traefik-internal.yaml).
+#
+# A second Traefik next to the k3s-bundled public one (kube-system/traefik, hostPort 80/443 on main).
+# It only serves Ingresses with ingressClassName traefik-internal and is reachable only on the
+# tailnet: its single Service is a Tailscale LoadBalancer (one tailnet IP, tag:k8s).
+#
+# Keeping the two apart:
+# - IngressClass "traefik-internal", not default. Both Traefiks report the same controller
+#   (traefik.io/ingress-controller), so each is pinned to its class name with
+#   providers.kubernetesIngress.ingressClass (the public one in kubernetes/traefik/).
+# - CRDs: owned by k3s's traefik-crd HelmChart; the Argo CD app sets skipCrds.
+# - The default certificate comes from a TLSStore "default" in this namespace. Traefik does not filter
+#   TLSStores by class, so both Traefiks set defaultTLSResourcesNamespace to their own namespace.
+# - IngressRoutes etc. only with the annotation kubernetes.io/ingress.class: traefik-internal.
+
+deployment:
+  replicas: 1
+
+nodeSelector:
+  kubernetes.io/hostname: k3s-lab-worker-1   # main is the busier node (k3s server, public Traefik, Argo CD)
+
+resources:
+  requests: {cpu: 10m, memory: 48Mi}
+  limits: {memory: 128Mi}
+
+ingressClass:
+  enabled: true
+  isDefaultClass: false   # "traefik" (public) stays the default
+  name: traefik-internal
+
+providers:
+  kubernetesIngress:
+    ingressClass: traefik-internal
+  kubernetesCRD:
+    ingressClass: traefik-internal
+    defaultTLSResourcesNamespace: traefik-internal
+
+# Wildcard certificate (manifests/certificate.yaml) as the default for every host: Ingresses need no
+# tls section and no per-app certificate. Traefik watches the Secret, so renewals load by themselves.
+tlsStore:
+  default:
+    defaultCertificate:
+      secretName: int-lab-wildcard-tls
+
+ports:
+  web:
+    http:
+      redirections:
+        entryPoint:
+          to: websecure
+          scheme: https
+          permanent: true
+  websecure:
+    http:
+      tls:
+        enabled: true   # TLS on the entrypoint: every router on it uses the default certificate
+
+service:
+  annotations:
+    tailscale.com/hostname: k3s-lab-ingress-int   # device name in the tailnet
+    tailscale.com/proxy-class: worker-small       # manifests/proxyclass.yaml
+  spec:
+    type: LoadBalancer
+    loadBalancerClass: tailscale   # the Tailscale operator, not the Hetzner CCM (LBs are off there anyway)

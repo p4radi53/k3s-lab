@@ -1,6 +1,6 @@
 # Internal ingress on our own domain
 
-Status: todo · Added: 2026-12-23 · Trigger: when the 2nd–3rd internal UI (Prometheus, Argo CD) gets exposed
+Status: done 2026-12-23 (decision: decisions/ingress-tls.md, "Public/internal ingress split") · Added: 2026-12-23
 
 ## Problem
 
@@ -36,3 +36,13 @@ private:  *.int.lab.p4radi53.com  → 100.x.y.z       → traefik-internal  (tai
 - The DNS record points at a tailnet IP that changes on a rebuild, the same manual Cloudflare step as `demo.lab`.
   This could be automated with external-dns or Terraform later.
 - Worth writing an ADR when this is done (public/internal ingress split).
+
+## Follow-ups
+
+- Automate the `*.int.lab` (and `*.lab`) Cloudflare records: external-dns (reads the Service's
+  tailnet IP) or the Terraform Cloudflare provider. Today both are set by hand.
+- Switch the wildcard `Certificate` from `letsencrypt-dns-staging` to `letsencrypt-dns-prod` once the
+  staging one is Ready.
+- Move Prometheus, Alertmanager and Argo CD UIs behind `traefik-internal`.
+- Optional: ServiceMonitor for traefik-internal's metrics; move the remaining Tailscale proxies to
+  ProxyClass `worker-small`.

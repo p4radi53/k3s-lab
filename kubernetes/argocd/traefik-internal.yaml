@@ -1,0 +1,34 @@
+# Internal ingress for the tailnet: a second Traefik (IngressClass traefik-internal) behind one Tailscale
+# LoadBalancer Service, plus the wildcard certificate for *.int.lab.p4radi53.com and the proxy's ProxyClass.
+# Chart from Traefik Labs, values and extra manifests from this repo. See docs/decisions/ingress-tls.md.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: traefik-internal
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://traefik.github.io/charts
+      chart: traefik
+      targetRevision: 43.3.1   # Traefik v3.8.2
+      helm:
+        releaseName: traefik-internal
+        skipCrds: true   # traefik.io CRDs belong to k3s's traefik-crd HelmChart; don't take them over
+        valueFiles:
+          - $values/kubernetes/traefik-internal/values.yaml
+    - repoURL: https://github.com/p4radi53/k3s-lab.git
+      targetRevision: main
+      ref: values
+    - repoURL: https://github.com/p4radi53/k3s-lab.git
+      targetRevision: main
+      path: kubernetes/traefik-internal/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: traefik-internal
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true

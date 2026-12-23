@@ -61,3 +61,14 @@ Mac (tailnet) → grafana.tailacd935.ts.net (100.x) → ts-kps-grafana pod → k
 - **Decision:** proxy pods (`ts-*`) run without resource limits or placement; Grafana's landed on main.
 - **Why:** kept the first change small.
 - **Revisit when:** main's memory gets tight, or with backlog/internal-ingress.md.
+
+### 2026-12-23 · Internal UIs move behind traefik-internal; ProxyClass for proxies
+Replaces "Expose internal UIs with a per-app Tailscale Ingress" and "No ProxyClass yet" above.
+
+- **Decision:** internal UIs use `ingressClassName: traefik-internal` (ingress-tls.md, same date).
+  The operator now exposes one `LoadBalancer` Service (device `k3s-lab-ingress-int`) instead of one
+  Ingress per app. Grafana's Tailscale Ingress, its `ts-kps-grafana` proxy and the `grafana` device go
+  away; Grafana is at https://grafana.int.lab.p4radi53.com. ProxyClass `worker-small` puts proxy pods on
+  the worker with requests/limits.
+- **Why:** one proxy pod regardless of the number of UIs; our own domain.
+- **Kept:** the `tailscale` IngressClass and operator stay for anything that needs its own device.
