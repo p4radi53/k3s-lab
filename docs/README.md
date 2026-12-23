@@ -22,13 +22,15 @@ this repo plus a few secrets in `~/.env`.
 | Hosts (hardening, k3s) and cluster bootstrap | Ansible | `ansible/` |
 | Everything inside the cluster | Argo CD (app of apps) | `kubernetes/` |
 | Checks | GitHub Actions (static only) | `.github/workflows/` |
+| Protection of `main` (PR + green CI) | GitHub repository ruleset | `.github/rulesets/` |
 
 ## What's where
 
 - `decisions/`: one file per setup part with dated decision entries (decision · why · rejected ·
   gotchas). The top of each file says what the part is; the entries below are append-only, so a
   changed decision is a new entry that names what it replaces.
-  - [platform.md](decisions/platform.md): Hetzner, network, Tailscale admin access, k3s, GitOps split, CI, jj
+  - [platform.md](decisions/platform.md): Hetzner, network, Tailscale admin access, k3s, GitOps split, CI, jj,
+    `main` ruleset (PRs only)
   - [bootstrap.md](decisions/bootstrap.md): Ansible bootstrap, Secrets, CCM, CSI, Argo CD
   - [ingress-tls.md](decisions/ingress-tls.md): Traefik (public and internal), cert-manager, Let's
     Encrypt (HTTP-01, DNS-01), DNS, demo app

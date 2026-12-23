@@ -128,6 +128,8 @@ jobs:
               -e 's/\$\${/${/g' \
               terraform/cloud-init/main.sh.tftpl > "$RUNNER_TEMP/main.sh"
           shellcheck -s bash "$RUNNER_TEMP/main.sh"
+      - name: Repo scripts
+        run: shellcheck .github/rulesets/apply.sh
 
   secrets:
     runs-on: ubuntu-24.04
