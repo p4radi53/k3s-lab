@@ -1,0 +1,70 @@
+# Step 5a: bootstrap what the cluster cannot run without. Everything else lives in kubernetes/.
+#
+#   HCLOUD_TOKEN="$(grep -E '^HCLOUD_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
+#     ansible-playbook bootstrap.yml
+#
+# - Secret "hcloud" (token + network) piped to kubectl on stdin: not in argv, not on disk.
+#   Also used by the CSI driver (kubernetes/hcloud-csi).
+# - Hetzner CCM via k3s's helm-controller: sets node IPs/labels, removes the "uninitialized"
+#   taint. Until it runs no ordinary pod (Argo CD included) can schedule, hence bootstrap.
+#   Routes off (flannel VXLAN does pod networking), load balancers off (no paid LB).
+- name: Cluster bootstrap
+  hosts: k3s_main
+  become: true
+  vars:
+    hcloud_network: k3s-lab
+    ccm_chart_version: 1.39.3
+    manifests_dir: /var/lib/rancher/k3s/server/manifests
+  tasks:
+    - name: Require HCLOUD_TOKEN in the environment
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', 'HCLOUD_TOKEN') | length > 0
+        fail_msg: "Export HCLOUD_TOKEN (from ~/.env) before running."
+        quiet: true
+      delegate_to: localhost
+      become: false
+
+    - name: Secret kube-system/hcloud
+      ansible.builtin.command:
+        cmd: k3s kubectl apply -f -
+        stdin: |
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: hcloud
+            namespace: kube-system
+          type: Opaque
+          stringData:
+            token: {{ lookup('ansible.builtin.env', 'HCLOUD_TOKEN') | to_json }}
+            network: {{ hcloud_network }}
+      register: secret
+      changed_when: "'unchanged' not in secret.stdout"
+      no_log: true
+
+    - name: Hetzner CCM (HelmChart)
+      ansible.builtin.copy:
+        dest: "{{ manifests_dir }}/hcloud-ccm.yaml"
+        mode: "0600"
+        content: |
+          apiVersion: helm.cattle.io/v1
+          kind: HelmChart
+          metadata:
+            name: hcloud-cloud-controller-manager
+            namespace: kube-system
+          spec:
+            repo: https://charts.hetzner.cloud
+            chart: hcloud-cloud-controller-manager
+            version: {{ ccm_chart_version }}
+            targetNamespace: kube-system
+            bootstrap: true   # install job must run while nodes still carry the uninitialized taint
+            valuesContent: |-
+              networking:
+                enabled: false
+              env:
+                HCLOUD_NETWORK:
+                  valueFrom:
+                    secretKeyRef: {name: hcloud, key: network}
+                HCLOUD_NETWORK_ROUTES_ENABLED:
+                  value: "false"
+                HCLOUD_LOAD_BALANCERS_ENABLED:
+                  value: "false"
