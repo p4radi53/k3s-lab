@@ -1,0 +1,18 @@
+# One wildcard certificate for all internal UIs (DNS-01 through Cloudflare: the names are only
+# reachable on the tailnet, so HTTP-01 can't work). Only "*.int.lab.p4radi53.com" lands in the CT
+# logs, not the individual app names. Used as Traefik's default certificate (TLSStore in values.yaml).
+#
+# Staging first (CLAUDE.md: test new hosts on staging). Switch issuerRef to letsencrypt-dns-prod once
+# the staging certificate is Ready.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: int-lab-wildcard
+  namespace: traefik-internal
+spec:
+  secretName: int-lab-wildcard-tls
+  dnsNames:
+    - "*.int.lab.p4radi53.com"
+  issuerRef:
+    kind: ClusterIssuer
+    name: letsencrypt-dns-staging

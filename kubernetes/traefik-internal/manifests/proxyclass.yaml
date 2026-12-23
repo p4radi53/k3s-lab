@@ -1,0 +1,15 @@
+# Placement and limits for Tailscale proxy pods (ts-*). Used by the traefik-internal Service
+# (annotation tailscale.com/proxy-class). Without it the proxy lands anywhere, without limits.
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: worker-small
+spec:
+  statefulSet:
+    pod:
+      nodeSelector:
+        kubernetes.io/hostname: k3s-lab-worker-1
+      tailscaleContainer:
+        resources:
+          requests: {cpu: 10m, memory: 32Mi}
+          limits: {memory: 128Mi}

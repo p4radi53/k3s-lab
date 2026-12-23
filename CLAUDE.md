@@ -70,8 +70,10 @@ Start with `docs/README.md` (diagram and map), then the decision log for the par
 - k3s uses SQLite (no etcd) and runs scheduler/controller-manager/proxy in one process, so the
   kube-prometheus-stack monitors for those and etcd are off. Don't turn them back on.
 - Let's Encrypt prod allows 5 duplicate certs/week: test new hosts with `letsencrypt-staging`.
-- kubectl and SSH go over Tailscale (`k3s-lab-main` MagicDNS name). Grafana:
-  https://grafana.tailacd935.ts.net. Demo: https://demo.lab.p4radi53.com.
+- kubectl and SSH go over Tailscale (`k3s-lab-main` MagicDNS name). Grafana (tailnet only, via
+  `traefik-internal`): https://grafana.int.lab.p4radi53.com. Demo: https://demo.lab.p4radi53.com.
+- Two Traefiks: public `traefik` (kube-system) and `traefik-internal`. Internal UIs use
+  `ingressClassName: traefik-internal`; never drop either one's `ingressClass` pin.
 
 ## Validate locally (same as CI, `.github/workflows/ci.yml`)
 

@@ -44,3 +44,55 @@ Let's Encrypt certificates with HTTP-01. The demo app runs at https://demo.lab.p
   `sha-<7 chars>`, then commits the new tag into `kubernetes/demo/`; Argo CD deploys it.
 - **Why:** pull-based GitOps; CI never needs cluster credentials. A public image needs no pull secret.
 - **Rejected:** `latest` tags; CI running `kubectl set image`.
+
+### 2026-12-23 · Public/internal ingress split: second Traefik for the tailnet
+Replaces the per-app Tailscale Ingress for internal UIs (tailscale-operator.md, same date) and
+closes backlog/internal-ingress.md.
+
+```
+public:   demo.lab.p4radi53.com   → 167.233.193.253 (main) → traefik (kube-system)   HTTP-01
+internal: *.int.lab.p4radi53.com  → 100.x (tailnet)        → traefik-internal        DNS-01 wildcard
+```
+
+- **Decision:** a second Traefik (chart 43.3.1, Traefik v3.8.2) in namespace `traefik-internal`,
+  pinned to the worker, IngressClass `traefik-internal` (not default). Its only Service is a
+  `LoadBalancer` with `loadBalancerClass: tailscale`: one tailnet device `k3s-lab-ingress-int`,
+  proxy pod placed and limited by ProxyClass `worker-small`. One wildcard `Certificate` for
+  `*.int.lab.p4radi53.com` from new ClusterIssuers `letsencrypt-dns-{staging,prod}` (DNS-01,
+  Cloudflare), used as the default certificate through a `default` TLSStore. Cloudflare record
+  `*.int.lab.p4radi53.com` (DNS only, not proxied) points at the tailnet IP, set by hand.
+- **Why:** one proxy pod for any number of internal UIs instead of one per app; names on our own
+  domain; one certificate whose CT-log entry shows only the wildcard. The record is public, but the
+  100.x address only answers inside the tailnet.
+- **Rejected:** more Tailscale Ingresses (a proxy pod and a `*.ts.net` name each); split DNS in the
+  tailnet (needs our own nameserver); Tailscale ProxyGroup (HA, but more pods); per-namespace
+  certificates (several issuances of the same names); one Traefik with two entrypoints (the public
+  hostPort Traefik would also listen for internal hosts).
+- **Gotcha:** both Traefiks report the same controller (`traefik.io/ingress-controller`, hard-coded).
+  Without `providers.kubernetesIngress.ingressClass`, a Traefik serves *every* IngressClass with that
+  controller, so the public one would publish Grafana on main's public IP. Both are now pinned to
+  their class name (`kubernetes/traefik/helmchartconfig.yaml`, `kubernetes/traefik-internal/values.yaml`).
+- **Gotcha:** Traefik doesn't filter TLSStores by class; a `default` TLSStore in any namespace would
+  replace the public Traefik's default certificate. Each Traefik sets
+  `providers.kubernetesCRD.defaultTLSResourcesNamespace` to its own namespace.
+- **Gotcha:** the traefik.io CRDs belong to k3s's `traefik-crd` HelmChart; the Argo CD app sets
+  `skipCrds: true` so the two never fight over them.
+- **Gotcha:** until `*.int.lab` exists, `*.lab` also matches `grafana.int.lab` and resolves to main's
+  public IP, where the public Traefik answers 404. Once `*.int.lab` exists, `*.lab` no longer covers
+  names below `int.lab`.
+- **Consequence:** the tailnet IP changes when the proxy is recreated (rebuild, device removed), and
+  the Cloudflare record must follow by hand (runbooks/rebuild.md #10).
+- **Revisit when:** a third manual DNS step appears: external-dns or the Terraform Cloudflare
+  provider for both records.
+
+### 2026-12-23 · DNS-01 with a Cloudflare API token
+Replaces "HTTP-01 only" from the cert-manager entry above for internal and wildcard names.
+
+- **Decision:** ClusterIssuers `letsencrypt-dns-staging` / `letsencrypt-dns-prod`, solver limited to
+  the zone `p4radi53.com`. Token with Zone:DNS:Edit and Zone:Zone:Read for that zone only, in
+  `~/.env` as `CLOUDFLARE_API_TOKEN`; `ansible/bootstrap.yml` creates `cert-manager/cloudflare-api-token`
+  (tag `cloudflare` to run only that part). The wildcard starts on staging.
+- **Why:** tailnet-only names can't be validated over HTTP; wildcards need DNS-01 anyway. Zone:Read
+  is needed for cert-manager to look up the zone ID (cert-manager Cloudflare docs).
+- **Rejected:** a global API key (full account access); committing the token, even encrypted, before
+  Secrets have a proper tool (ESO/SOPS).

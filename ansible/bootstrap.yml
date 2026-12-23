@@ -3,13 +3,20 @@
 #   HCLOUD_TOKEN="$(grep -E '^HCLOUD_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
 #   TS_OAUTH_CLIENT_ID="$(grep -E '^TS_OAUTH_CLIENT_ID=' ~/.env | cut -d= -f2- | tr -d '"')" \
 #   TS_OAUTH_CLIENT_SECRET="$(grep -E '^TS_OAUTH_CLIENT_SECRET=' ~/.env | cut -d= -f2- | tr -d '"')" \
+#   CLOUDFLARE_API_TOKEN="$(grep -E '^CLOUDFLARE_API_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
 #     ansible-playbook bootstrap.yml
+#
+# Only the Cloudflare Secret (e.g. after rotating the token):
+#   CLOUDFLARE_API_TOKEN="$(grep -E '^CLOUDFLARE_API_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
+#     ansible-playbook bootstrap.yml --tags cloudflare
 #
 # - Secret "hcloud" (token + network) piped to kubectl on stdin: not in argv, not on disk.
 #   Also used by the CSI driver (kubernetes/hcloud-csi).
 # - Secret "monitoring/grafana-admin": random Grafana password, created once (kubernetes/monitoring).
 # - Secret "tailscale/operator-oauth": the Tailscale operator's OAuth client, same stdin pattern
 #   as "hcloud" (kubernetes/tailscale-operator).
+# - Secret "cert-manager/cloudflare-api-token": Cloudflare API token for DNS-01 (Zone:DNS:Edit and
+#   Zone:Zone:Read on p4radi53.com only), same stdin pattern (kubernetes/cluster-issuers/letsencrypt-dns.yaml).
 # - Hetzner CCM via k3s's helm-controller: sets node IPs/labels, removes the "uninitialized"
 #   taint. Until it runs no ordinary pod (Argo CD included) can schedule, hence bootstrap.
 #   Routes off (flannel VXLAN does pod networking), load balancers off (no paid LB).
@@ -42,6 +49,15 @@
         quiet: true
       delegate_to: localhost
       become: false
+
+    - name: Require the Cloudflare API token in the environment
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', 'CLOUDFLARE_API_TOKEN') | length > 0
+        fail_msg: "Export CLOUDFLARE_API_TOKEN (from ~/.env) before running."
+        quiet: true
+      delegate_to: localhost
+      become: false
+      tags: [cloudflare]
 
     - name: Secret kube-system/hcloud
       ansible.builtin.command:
@@ -115,6 +131,33 @@
       register: ts_secret
       changed_when: "'unchanged' not in ts_secret.stdout"
       no_log: true
+
+    # cert-manager's own namespace: ClusterIssuers read their Secrets from there. Argo CD's
+    # cert-manager app (CreateNamespace=true) adopts it if bootstrap runs first.
+    - name: Namespace cert-manager
+      ansible.builtin.command: k3s kubectl create namespace cert-manager
+      register: cert_manager_ns
+      changed_when: cert_manager_ns.rc == 0
+      failed_when: cert_manager_ns.rc != 0 and 'AlreadyExists' not in cert_manager_ns.stderr
+      tags: [cloudflare]
+
+    # Same pattern as kube-system/hcloud; re-applied on every run so a rotated token is picked up.
+    - name: Secret cert-manager/cloudflare-api-token
+      ansible.builtin.command:
+        cmd: k3s kubectl apply -f -
+        stdin: |
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: cloudflare-api-token
+            namespace: cert-manager
+          type: Opaque
+          data:
+            api-token: {{ lookup('ansible.builtin.env', 'CLOUDFLARE_API_TOKEN') | b64encode }}
+      register: cf_secret
+      changed_when: "'unchanged' not in cf_secret.stdout"
+      no_log: true
+      tags: [cloudflare]
 
     - name: Hetzner CCM (HelmChart)
       ansible.builtin.copy:

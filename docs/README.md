@@ -10,9 +10,9 @@ this repo plus a few secrets in `~/.env`.
  ┌──────────── Hetzner fsn1, private network 10.0.1.0/24 ────────────┐
  │  k3s-lab-main (CX23)                  k3s-lab-worker-1 (CX23)     │
  │  k3s server · Traefik (hostPort)      monitoring · Loki · operator│
- │  Argo CD · cert-manager · CCM/CSI     demo app                    │
+ │  Argo CD · cert-manager · CCM/CSI     demo app · traefik-internal │
  └───────────────▲───────────────────────────────▲──────────────────┘
-                 │ Tailscale (admin: SSH, kubectl)│ Tailscale (grafana.<tailnet>.ts.net)
+                 │ Tailscale (admin: SSH, kubectl)│ Tailscale (*.int.lab → traefik-internal)
                  └────────────── your Mac ────────┘
 ```
 
@@ -30,12 +30,13 @@ this repo plus a few secrets in `~/.env`.
   changed decision is a new entry that names what it replaces.
   - [platform.md](decisions/platform.md): Hetzner, network, Tailscale admin access, k3s, GitOps split, CI, jj
   - [bootstrap.md](decisions/bootstrap.md): Ansible bootstrap, Secrets, CCM, CSI, Argo CD
-  - [ingress-tls.md](decisions/ingress-tls.md): Traefik, cert-manager, Let's Encrypt, DNS, demo app
+  - [ingress-tls.md](decisions/ingress-tls.md): Traefik (public and internal), cert-manager, Let's
+    Encrypt (HTTP-01, DNS-01), DNS, demo app
   - [observability.md](decisions/observability.md): kube-prometheus-stack, Grafana, Loki, Alloy
-  - [tailscale-operator.md](decisions/tailscale-operator.md): internal UIs on the tailnet
+  - [tailscale-operator.md](decisions/tailscale-operator.md): the operator, tags, ProxyClass
 - `runbooks/`: commands in order. [rebuild.md](runbooks/rebuild.md) (destroy and rebuild from Git).
 - `backlog/`: one file per planned change (problem, proposed solution, costs).
-  - [internal-ingress.md](backlog/internal-ingress.md)
+  - [internal-ingress.md](backlog/internal-ingress.md) (done; follow-ups listed there)
 
 How the components work is left to their official docs and the comments in the manifests; these
 docs keep only what exists nowhere else: why, what was rejected, and what bit us.
