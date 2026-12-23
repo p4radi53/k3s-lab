@@ -1,0 +1,110 @@
+# Static checks only: no cloud or cluster access, no secrets.
+# Every tool is pinned: actions by commit SHA, downloads by version + SHA256.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  terraform:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive -diff
+      - run: terraform init -backend=false -lockfile=readonly -input=false
+      - run: terraform validate
+
+  ansible:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: ansible
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - run: pip install ansible-core==2.22.1 ansible-lint==26.11.1
+      - run: ansible-galaxy collection install -r requirements.yml -p collections
+      - run: ansible-lint # production profile, includes --syntax-check (see .ansible-lint)
+
+  kubernetes:
+    runs-on: ubuntu-24.04
+    env:
+      KUBECONFORM_VERSION: 0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+      # CRD schemas (HelmChartConfig etc.) come from the community catalog.
+      CRD_SCHEMAS: https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: v4.3.3
+      - name: Install kubeconform
+        run: |
+          curl -sfLo kc.tgz "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          echo "${KUBECONFORM_SHA256}  kc.tgz" | sha256sum -c -
+          sudo tar -xzf kc.tgz -C /usr/local/bin kubeconform
+      - name: Plain manifests
+        run: |
+          find kubernetes -name '*.yaml' ! -name 'values.yaml' -print0 \
+            | xargs -0 kubeconform -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS"
+      - name: hcloud-csi chart with our values
+        run: |
+          helm repo add hcloud https://charts.hetzner.cloud
+          helm template hcloud-csi hcloud/hcloud-csi --version 2.25.0 -n kube-system \
+            -f kubernetes/hcloud-csi/values.yaml \
+            | kubeconform -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS" -
+
+  shell:
+    runs-on: ubuntu-24.04
+    env:
+      SHELLCHECK_VERSION: 0.12.0
+      SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install shellcheck
+        run: |
+          curl -sfLo sc.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v${SHELLCHECK_VERSION}/shellcheck-v${SHELLCHECK_VERSION}.linux.x86_64.tar.xz"
+          echo "${SHELLCHECK_SHA256}  sc.tar.xz" | sha256sum -c -
+          sudo tar -xJf sc.tar.xz --strip-components=1 -C /usr/local/bin "shellcheck-v${SHELLCHECK_VERSION}/shellcheck"
+      - name: cloud-init script (template variables filled with dummies)
+        run: |
+          sed -e 's/\${hostname}/k3s-lab-main/g' \
+              -e 's/\${tailscale_version}/1.0.0/g' \
+              -e 's/\${tailscale_auth_key}/tskey-auth-dummy/g' \
+              -e 's/\$\${/${/g' \
+              terraform/cloud-init/main.sh.tftpl > "$RUNNER_TEMP/main.sh"
+          shellcheck -s bash "$RUNNER_TEMP/main.sh"
+
+  secrets:
+    runs-on: ubuntu-24.04
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # scan the full history, not just the last commit
+      - name: Install gitleaks
+        run: |
+          curl -sfLo gl.tgz "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gl.tgz" | sha256sum -c -
+          sudo tar -xzf gl.tgz -C /usr/local/bin gitleaks
+      - run: gitleaks git --no-banner --redact --exit-code 1 .

@@ -1,0 +1,4 @@
+# ansible-lint config (pinned version in .github/workflows/ci.yml)
+profile: production
+exclude_paths:
+  - collections/

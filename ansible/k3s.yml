@@ -4,19 +4,19 @@
 #
 # Built-in cloud controller is off (Hetzner's CCM replaces it in step 5). Until then nodes keep
 # the "uninitialized" taint, so regular pods (coredns, traefik, metrics-server) stay Pending.
-- name: k3s server
+- name: K3s server
   hosts: k3s_main
   become: true
   vars:
     k3s_version: v1.37.4+k3s1
   tasks:
-    - name: k3s config directory
+    - name: K3s config directory
       ansible.builtin.file:
         path: /etc/rancher/k3s
         state: directory
         mode: "0755"
 
-    - name: k3s server config
+    - name: K3s server config
       ansible.builtin.copy:
         dest: /etc/rancher/k3s/config.yaml
         mode: "0600"
@@ -34,10 +34,16 @@
           secrets-encryption: true
           write-kubeconfig-mode: "0600"
 
+    - name: Download k3s install script (pinned to the k3s release)
+      ansible.builtin.get_url:
+        url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
+        dest: /usr/local/bin/k3s-install.sh
+        mode: "0755"
+
     - name: Install k3s server (pinned)
-      ansible.builtin.shell: >-
-        curl -sfL "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
-        | INSTALL_K3S_VERSION="{{ k3s_version }}" sh -s - server
+      ansible.builtin.command: /usr/local/bin/k3s-install.sh server
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
       args:
         creates: /usr/local/bin/k3s
 
@@ -48,6 +54,7 @@
       retries: 30
       delay: 5
       changed_when: false
+      check_mode: false   # read-only; without this --check skips it and the until loop spins
 
     - name: Read join token
       ansible.builtin.slurp:
@@ -73,20 +80,20 @@
       become: false
       no_log: true
 
-- name: k3s agents
+- name: K3s agents
   hosts: k3s_workers
   become: true
   vars:
     k3s_version: v1.37.4+k3s1
     k3s_server: "{{ groups['k3s_main'][0] }}"
   tasks:
-    - name: k3s config directory
+    - name: K3s config directory
       ansible.builtin.file:
         path: /etc/rancher/k3s
         state: directory
         mode: "0755"
 
-    - name: k3s agent config
+    - name: K3s agent config
       ansible.builtin.copy:
         dest: /etc/rancher/k3s/config.yaml
         mode: "0600"
@@ -102,10 +109,17 @@
     # The agent only reports "started" to systemd once the uninitialized taint is gone,
     # i.e. after Hetzner's CCM runs (step 5). So install without starting, then start
     # without waiting; otherwise the install script blocks forever.
+    - name: Download k3s install script (pinned to the k3s release)
+      ansible.builtin.get_url:
+        url: "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
+        dest: /usr/local/bin/k3s-install.sh
+        mode: "0755"
+
     - name: Install k3s agent (pinned, not started)
-      ansible.builtin.shell: >-
-        curl -sfL "https://raw.githubusercontent.com/k3s-io/k3s/{{ k3s_version | urlencode }}/install.sh"
-        | INSTALL_K3S_VERSION="{{ k3s_version }}" INSTALL_K3S_SKIP_START=true sh -s - agent
+      ansible.builtin.command: /usr/local/bin/k3s-install.sh agent
+      environment:
+        INSTALL_K3S_VERSION: "{{ k3s_version }}"
+        INSTALL_K3S_SKIP_START: "true"
       args:
         creates: /usr/local/bin/k3s
 
