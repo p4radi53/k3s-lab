@@ -1,0 +1,20 @@
+# Cloudflare API token for DNS-01 (Zone:DNS:Edit and Zone:Zone:Read on p4radi53.com only), read by
+# the ClusterIssuers in kubernetes/cluster-issuers/letsencrypt-dns.yaml from the cert-manager namespace.
+# Bitwarden secret "cloudflare-api-token". Orphan: see alertmanager-slack.yaml.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: cloudflare-api-token
+  namespace: cert-manager
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: bitwarden
+  target:
+    name: cloudflare-api-token
+    creationPolicy: Orphan
+  data:
+    - secretKey: api-token
+      remoteRef:
+        key: cloudflare-api-token

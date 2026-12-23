@@ -52,3 +52,14 @@ which syncs `kubernetes/argocd/` (app of apps). Code: `ansible/bootstrap.yml`, `
 - **Gotcha:** refreshing `root` doesn't make existing child apps fetch the new commit; they poll
   every ~3 minutes. To see a change now, refresh that app:
   `kubectl -n argocd annotate application <app> argocd.argoproj.io/refresh=normal --overwrite`.
+
+### 2026-12-23 · App secrets move to Bitwarden; bootstrap keeps what ESO can't start without
+- **Decision:** replaces "Secrets come from ~/.env through Ansible" for app secrets (see
+  `secrets.md`). Bootstrap still creates `hcloud` (the CCM needs it before any pod, ESO included, can
+  schedule), `grafana-admin` (random, never leaves the cluster) and the new
+  `external-secrets/bitwarden-access-token` (`--tags bitwarden`). Cloudflare and Tailscale leave
+  bootstrap (their env vars and the `cloudflare` tag are gone). `hcloud` is now created only when
+  missing, and ESO keeps it in sync from Bitwarden, so a rerun with an old `~/.env` can't undo a
+  rotation. The tailscale and cert-manager namespaces stay in bootstrap as targets for ESO.
+- **Why:** one starting secret for everything ESO can manage; bootstrap stays only for the
+  chicken-and-egg cases.

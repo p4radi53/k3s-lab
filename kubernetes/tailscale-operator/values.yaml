@@ -1,8 +1,8 @@
 # tailscale-operator Helm values (applied by Argo CD: kubernetes/argocd/tailscale-operator.yaml).
 #
 # OAuth credentials are NOT set here: with the oauth block empty the chart mounts the Secret
-# "operator-oauth" (keys client_id, client_secret), which ansible/bootstrap.yml creates in the
-# tailscale namespace from TS_OAUTH_CLIENT_ID / TS_OAUTH_CLIENT_SECRET. The operator pod doesn't
+# "operator-oauth" (keys client_id, client_secret), which External Secrets makes from Bitwarden
+# (kubernetes/external-secrets/manifests/tailscale-operator-oauth.yaml). The operator pod doesn't
 # start until that Secret exists. Keep nameOverride/fullnameOverride unset: the Secret name and
 # the operator's tailnet state Secret both follow it.
 #

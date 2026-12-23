@@ -1,0 +1,23 @@
+# Bitwarden SDK server Helm values (applied by Argo CD: kubernetes/argocd/bitwarden-sdk-server.yaml).
+#
+# The service is https://bitwarden-sdk-server.external-secrets.svc.cluster.local:9998 (the chart
+# hard-codes the name). TLS comes from the Secret "bitwarden-tls-certs" (keys tls.crt, tls.key,
+# ca.crt), made by cert-manager. The session state (state.*, chart default: an emptyDir) stays on:
+# without it every request logs in again and Bitwarden answers 429.
+
+nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}
+
+resources:
+  requests: {cpu: 10m, memory: 32Mi}
+  limits: {memory: 128Mi}
+
+podSecurityContext:   # the image is distroless:nonroot (uid 65532)
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532      # the session-state emptyDir must be writable
+  seccompProfile: {type: RuntimeDefault}
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities: {drop: [ALL]}

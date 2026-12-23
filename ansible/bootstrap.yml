@@ -1,22 +1,24 @@
 # Step 5a: bootstrap what the cluster cannot run without. Everything else lives in kubernetes/.
+# App secrets come from Bitwarden Secrets Manager through External Secrets (docs/decisions/secrets.md);
+# this playbook makes only the Secrets that must exist before ESO can run, or never leave the cluster.
 #
 #   HCLOUD_TOKEN="$(grep -E '^HCLOUD_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
-#   TS_OAUTH_CLIENT_ID="$(grep -E '^TS_OAUTH_CLIENT_ID=' ~/.env | cut -d= -f2- | tr -d '"')" \
-#   TS_OAUTH_CLIENT_SECRET="$(grep -E '^TS_OAUTH_CLIENT_SECRET=' ~/.env | cut -d= -f2- | tr -d '"')" \
-#   CLOUDFLARE_API_TOKEN="$(grep -E '^CLOUDFLARE_API_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
+#   BWS_ACCESS_TOKEN="$(grep -E '^BWS_ACCESS_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
 #     ansible-playbook bootstrap.yml
 #
-# Only the Cloudflare Secret (e.g. after rotating the token):
-#   CLOUDFLARE_API_TOKEN="$(grep -E '^CLOUDFLARE_API_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
-#     ansible-playbook bootstrap.yml --tags cloudflare
+# Only the Bitwarden machine account token (e.g. after rotating it):
+#   BWS_ACCESS_TOKEN="$(grep -E '^BWS_ACCESS_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" \
+#     ansible-playbook bootstrap.yml --tags bitwarden
 #
-# - Secret "hcloud" (token + network) piped to kubectl on stdin: not in argv, not on disk.
-#   Also used by the CSI driver (kubernetes/hcloud-csi).
+# - Secret "kube-system/hcloud" (token + network), created only when missing: the CCM needs it before
+#   any pod (ESO included) can schedule. After that ESO keeps it in sync with Bitwarden
+#   ("hcloud-token"), so a rerun with an old ~/.env doesn't undo a rotation. Also used by the CSI driver.
+# - Secret "external-secrets/bitwarden-access-token": the Bitwarden Secrets Manager machine account
+#   token (read-only, project k3s-lab), re-applied on every run so a rotated token is picked up.
 # - Secret "monitoring/grafana-admin": random Grafana password, created once (kubernetes/monitoring).
-# - Secret "tailscale/operator-oauth": the Tailscale operator's OAuth client, same stdin pattern
-#   as "hcloud" (kubernetes/tailscale-operator).
-# - Secret "cert-manager/cloudflare-api-token": Cloudflare API token for DNS-01 (Zone:DNS:Edit and
-#   Zone:Zone:Read on p4radi53.com only), same stdin pattern (kubernetes/cluster-issuers/letsencrypt-dns.yaml).
+# - Namespaces monitoring, tailscale and cert-manager, so the ExternalSecrets that target them
+#   (kubernetes/external-secrets/manifests) don't wait for those apps on a rebuild.
+# Values are piped to kubectl on stdin: not in argv, not on disk, no_log.
 # - Hetzner CCM via k3s's helm-controller: sets node IPs/labels, removes the "uninitialized"
 #   taint. Until it runs no ordinary pod (Argo CD included) can schedule, hence bootstrap.
 #   Routes off (flannel VXLAN does pod networking), load balancers off (no paid LB).
@@ -40,25 +42,47 @@
       delegate_to: localhost
       become: false
 
-    - name: Require the Tailscale operator OAuth client in the environment
+    - name: Require the Bitwarden machine account token in the environment
       ansible.builtin.assert:
-        that:
-          - lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_ID') | length > 0
-          - lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_SECRET') | length > 0
-        fail_msg: "Export TS_OAUTH_CLIENT_ID and TS_OAUTH_CLIENT_SECRET (from ~/.env) before running."
+        that: lookup('ansible.builtin.env', 'BWS_ACCESS_TOKEN') | length > 0
+        fail_msg: "Export BWS_ACCESS_TOKEN (from ~/.env) before running."
         quiet: true
       delegate_to: localhost
       become: false
+      tags: [bitwarden]
 
-    - name: Require the Cloudflare API token in the environment
-      ansible.builtin.assert:
-        that: lookup('ansible.builtin.env', 'CLOUDFLARE_API_TOKEN') | length > 0
-        fail_msg: "Export CLOUDFLARE_API_TOKEN (from ~/.env) before running."
-        quiet: true
-      delegate_to: localhost
-      become: false
-      tags: [cloudflare]
+    - name: Namespace external-secrets
+      ansible.builtin.command: k3s kubectl create namespace external-secrets
+      register: eso_ns
+      changed_when: eso_ns.rc == 0
+      failed_when: eso_ns.rc != 0 and 'AlreadyExists' not in eso_ns.stderr
+      tags: [bitwarden]
 
+    # Re-applied on every run so a rotated token is picked up; ESO uses it on its next Bitwarden call.
+    - name: Secret external-secrets/bitwarden-access-token
+      ansible.builtin.command:
+        cmd: k3s kubectl apply -f -
+        stdin: |
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: bitwarden-access-token
+            namespace: external-secrets
+          type: Opaque
+          data:   # not stringData: that is never stored, so apply would always report "configured"
+            token: {{ lookup('ansible.builtin.env', 'BWS_ACCESS_TOKEN') | b64encode }}
+      register: bws_secret
+      changed_when: "'unchanged' not in bws_secret.stdout"
+      no_log: true
+      tags: [bitwarden]
+
+    - name: Look for the hcloud Secret
+      ansible.builtin.command: k3s kubectl -n kube-system get secret hcloud
+      register: hcloud_secret
+      changed_when: false
+      failed_when: false
+
+    # Only on a fresh cluster: afterwards ESO owns the value (Bitwarden "hcloud-token").
     - name: Secret kube-system/hcloud
       ansible.builtin.command:
         cmd: k3s kubectl apply -f -
@@ -69,11 +93,11 @@
             name: hcloud
             namespace: kube-system
           type: Opaque
-          data:   # not stringData: that is never stored, so apply would always report "configured"
+          data:
             token: {{ lookup('ansible.builtin.env', 'HCLOUD_TOKEN') | b64encode }}
             network: {{ hcloud_network | b64encode }}
-      register: secret
-      changed_when: "'unchanged' not in secret.stdout"
+      when: hcloud_secret.rc != 0
+      changed_when: true
       no_log: true
 
     - name: Namespace monitoring
@@ -107,57 +131,21 @@
       changed_when: true
       no_log: true
 
+    # Target of the ExternalSecret "operator-oauth". Argo CD's tailscale-operator app
+    # (CreateNamespace=true) adopts it.
     - name: Namespace tailscale
       ansible.builtin.command: k3s kubectl create namespace tailscale
       register: tailscale_ns
       changed_when: tailscale_ns.rc == 0
       failed_when: tailscale_ns.rc != 0 and 'AlreadyExists' not in tailscale_ns.stderr
 
-    # Same pattern as kube-system/hcloud: values from the environment, piped on stdin,
-    # re-applied on every run so a rotated OAuth client is picked up.
-    - name: Secret tailscale/operator-oauth
-      ansible.builtin.command:
-        cmd: k3s kubectl apply -f -
-        stdin: |
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: operator-oauth
-            namespace: tailscale
-          type: Opaque
-          data:
-            client_id: {{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_ID') | b64encode }}
-            client_secret: {{ lookup('ansible.builtin.env', 'TS_OAUTH_CLIENT_SECRET') | b64encode }}
-      register: ts_secret
-      changed_when: "'unchanged' not in ts_secret.stdout"
-      no_log: true
-
-    # cert-manager's own namespace: ClusterIssuers read their Secrets from there. Argo CD's
-    # cert-manager app (CreateNamespace=true) adopts it if bootstrap runs first.
+    # cert-manager's own namespace: ClusterIssuers read their Secrets (the ExternalSecret
+    # "cloudflare-api-token") from there. Argo CD's cert-manager app (CreateNamespace=true) adopts it.
     - name: Namespace cert-manager
       ansible.builtin.command: k3s kubectl create namespace cert-manager
       register: cert_manager_ns
       changed_when: cert_manager_ns.rc == 0
       failed_when: cert_manager_ns.rc != 0 and 'AlreadyExists' not in cert_manager_ns.stderr
-      tags: [cloudflare]
-
-    # Same pattern as kube-system/hcloud; re-applied on every run so a rotated token is picked up.
-    - name: Secret cert-manager/cloudflare-api-token
-      ansible.builtin.command:
-        cmd: k3s kubectl apply -f -
-        stdin: |
-          apiVersion: v1
-          kind: Secret
-          metadata:
-            name: cloudflare-api-token
-            namespace: cert-manager
-          type: Opaque
-          data:
-            api-token: {{ lookup('ansible.builtin.env', 'CLOUDFLARE_API_TOKEN') | b64encode }}
-      register: cf_secret
-      changed_when: "'unchanged' not in cf_secret.stdout"
-      no_log: true
-      tags: [cloudflare]
 
     - name: Hetzner CCM (HelmChart)
       ansible.builtin.copy:

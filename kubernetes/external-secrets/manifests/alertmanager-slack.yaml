@@ -1,0 +1,22 @@
+# Slack incoming-webhook URL for Alertmanager (kubernetes/monitoring/values.yaml mounts this Secret).
+# Bitwarden secret "alertmanager-slack-webhook". Remote keys are secret *names*: the provider errors
+# if two secrets in the project share a name, so it can't silently pick the wrong one.
+# Orphan: deleting this ExternalSecret (or the Argo CD app) leaves the Secret in place, so
+# Alertmanager keeps working. The first sync overwrites the hand-made Secret with the Bitwarden value.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: alertmanager-slack
+  namespace: monitoring
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: bitwarden
+  target:
+    name: alertmanager-slack
+    creationPolicy: Orphan
+  data:
+    - secretKey: webhook-url
+      remoteRef:
+        key: alertmanager-slack-webhook
