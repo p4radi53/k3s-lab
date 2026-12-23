@@ -31,6 +31,10 @@ Start with `docs/README.md` (diagram and map), then the decision log for the par
   (charts, images, k3s, actions by SHA, downloads by version + SHA256).
 - **VCS:** use `jj`, never `git`. Commit/push only when the user asks. Commit trailer:
   `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`
+- **Never push to `main`; open a PR.** The `main` ruleset (`.github/rulesets/main.json`) rejects
+  direct pushes and needs the 5 CI checks green; nobody bypasses it except the `app.yml` bot.
+  Never merge a PR yourself (`gh pr merge`, auto-merge): the user merges. Changing the ruleset =
+  edit the JSON in a PR, then the user runs `.github/rulesets/apply.sh`.
 - **Privacy:** don't send the user's personal details (email etc.) to external services. The
   Let's Encrypt account has no email on purpose (`kubernetes/cluster-issuers/letsencrypt.yaml`).
 - **Design limits:** no hetzner-k3s or ready-made modules; no paid load balancer (Traefik uses
@@ -47,11 +51,12 @@ Start with `docs/README.md` (diagram and map), then the decision log for the par
 | `kubernetes/<app>/` | Helm `values.yaml` or plain manifests referenced by those Applications |
 | `app/` | Demo FastAPI app (image to `ghcr.io/p4radi53/k3s-lab-demo`) |
 | `.github/workflows/` | `ci.yml` static checks; `app.yml` builds the demo image and bumps its tag |
+| `.github/rulesets/` | `main` ruleset as JSON + `apply.sh` (run by the user after the PR merges) |
 | `docs/` | `decisions/` (why), `runbooks/rebuild.md` (destroy and rebuild), `backlog/` |
 
 ## How changes reach the cluster
 
-- Push to `main` → Argo CD `root` app syncs `kubernetes/argocd/*` → each app syncs (automated,
+- PR merged into `main` → Argo CD `root` app syncs `kubernetes/argocd/*` → each app syncs (automated,
   prune, selfHeal). Helm apps use two sources: pinned chart + `$values` from this repo.
   Adding an app = adding one file in `kubernetes/argocd/`.
 - Child apps poll every ~3 min; to sync now:
@@ -106,5 +111,10 @@ It does not run actionlint. When you bump a chart version, bump it in both
 
 - One jj workspace per agent: `jj workspace add --name <name> -r main ../k8s-<name>`.
 - Touch only the files of your task. Rebase on `main` before pushing
-  (`jj git fetch && jj rebase -d main`), then `jj bookmark set main -r @ && jj git push`.
+  (`jj git fetch && jj rebase -d main`).
+- Deliver through a PR on your own bookmark (`<type>/<topic>`, e.g. `chore/branch-protection`).
+  After `jj commit -m ...` the change is `@-`. First push: `jj git push --named <bm>=@-`, then
+  `gh pr create --head <bm> --base main --title ... --body ...`. To update the PR: rebase,
+  `jj bookmark set <bm> -r @-`, `jj git push --bookmark <bm>` (a force-push of your own branch is
+  fine; only `main` is protected). PR bodies end with "🤖 Generated with [Claude Code](https://claude.com/claude-code)".
 - Never run Terraform from a workspace (state is in `/Users/p4radi53/repos/k8s` only).

@@ -69,3 +69,26 @@ a k3s cluster by Ansible. Admin access only over Tailscale. Code: `terraform/`, 
   changes into one commit.
 - **Gotcha:** Terraform state lives only in `/Users/p4radi53/repos/k8s`; never run Terraform from
   another workspace.
+
+### 2026-12-23 · `main` is protected by a repository ruleset; changes land only through PRs
+- **Decision:** one repository ruleset `main` (as code: `.github/rulesets/main.json`, applied by
+  hand with `.github/rulesets/apply.sh`, which creates or updates by name). Rules: a PR is required
+  (0 approvals, squash or rebase merge only), the `ci` jobs `terraform`, `ansible`, `kubernetes`,
+  `shell` and `secrets` must pass (pinned to the GitHub Actions app, id 15368, so a status sent
+  through the API by anyone else doesn't count; not "strict", so a PR doesn't have to be rebased
+  after each bot tag bump), linear history, no force-push, no deletion. The only bypass actor is
+  the GitHub Actions app, so the `app.yml` bot keeps pushing its tag bump directly. The admin (the
+  user, and agents using the user's credentials) has no bypass.
+- **Why:** agents and the user can no longer push unchecked changes to what Argo CD deploys. Rulesets
+  are GitHub's current recommendation over classic branch protection: several can be layered, they
+  can be in "evaluate" mode, and the UI shows which rule blocked what and every bypass.
+- **Rejected:** classic branch protection (older model). Required approvals (you can't approve your
+  own PR on a solo repo; companies use 1-2 reviews + CODEOWNERS). Admin bypass, either full or
+  PR-only (agents would get it too). Making the bot open a PR with auto-merge instead: PRs opened
+  with `GITHUB_TOKEN` don't trigger other workflows, so the required checks would never run without
+  a GitHub App or PAT secret. `app / build` as a required check: it is path-filtered, so PRs that
+  don't touch `app/` would wait for it forever.
+- **Trade-off:** any workflow running on `main` with `contents: write` can push to `main`. Workflows
+  only reach `main` through a reviewed PR, and PRs from forks get a read-only token.
+- **Break-glass:** Settings → Rules → `main` → Enforcement "Disabled" (audit-logged), fix, re-enable
+  (or rerun `apply.sh`).
