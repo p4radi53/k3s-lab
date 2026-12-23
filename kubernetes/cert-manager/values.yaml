@@ -13,6 +13,12 @@ webhook:
     requests: {cpu: 10m, memory: 24Mi}
     limits: {memory: 64Mi}
 
+# ServiceMonitor for the controller's :9402 metrics (certificate expiry/ready, used by lab-alerts in
+# kubernetes/monitoring/values.yaml). Prometheus picks up ServiceMonitors from every namespace.
+prometheus:
+  servicemonitor:
+    enabled: true
+
 cainjector:
   resources:
     requests: {cpu: 10m, memory: 48Mi}

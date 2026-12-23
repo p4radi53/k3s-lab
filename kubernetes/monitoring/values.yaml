@@ -29,6 +29,81 @@ prometheus:
     ruleSelectorNilUsesHelmValues: false
     probeSelectorNilUsesHelmValues: false
     scrapeConfigSelectorNilUsesHelmValues: false
+  # Argo CD is installed by bootstrap.yml (no metrics Services). Scrape the application controller
+  # pod directly: its "metrics" port (8082) is already open to all namespaces by its NetworkPolicy.
+  additionalPodMonitors:
+    argocd-application-controller:
+      namespaceSelector: {matchNames: [argocd]}
+      selector:
+        matchLabels: {app.kubernetes.io/name: argocd-application-controller}
+      podMetricsEndpoints:
+        - port: metrics
+
+# Own alerts, on top of the chart's defaults. Each needs severity (warning|critical) and
+# summary + description: the Slack template prints them.
+additionalPrometheusRulesMap:
+  lab-alerts:
+    groups:
+      - name: argocd
+        rules:
+          - alert: ArgoCDAppOutOfSync
+            expr: argocd_app_info{sync_status="OutOfSync"} == 1
+            for: 15m   # a normal sync is OutOfSync for seconds
+            labels: {severity: warning}
+            annotations:
+              summary: Argo CD app {{ $labels.name }} is OutOfSync
+              description: The live state has differed from Git for 15m, so auto-sync is failing or something keeps changing the resources. Check the app's diff and sync errors in Argo CD.
+          - alert: ArgoCDAppUnhealthy
+            expr: argocd_app_info{health_status=~"Degraded|Missing"} == 1
+            for: 15m
+            labels: {severity: warning}
+            annotations:
+              summary: Argo CD app {{ $labels.name }} is {{ $labels.health_status }}
+              description: Resources of {{ $labels.name }} have been {{ $labels.health_status }} for 15m. Look at the unhealthy resources in the Argo CD app tree.
+      - name: cert-manager
+        rules:
+          # Let's Encrypt certs renew 30 days before expiry, so < 21 days means renewal has failed for over a week.
+          - alert: CertificateExpiringSoon
+            expr: certmanager_certificate_expiration_timestamp_seconds - time() < 21 * 86400
+            for: 1h
+            labels: {severity: warning}
+            annotations:
+              summary: Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}
+              description: cert-manager hasn't renewed it. Check `kubectl describe certificate` and its CertificateRequest/Order.
+          - alert: CertificateExpiringSoon
+            expr: certmanager_certificate_expiration_timestamp_seconds - time() < 7 * 86400
+            for: 1h
+            labels: {severity: critical}
+            annotations:
+              summary: Certificate {{ $labels.namespace }}/{{ $labels.name }} expires in {{ $value | humanizeDuration }}
+              description: Renewal has failed for over three weeks; the site breaks at expiry. Check `kubectl describe certificate` and its CertificateRequest/Order.
+          - alert: CertificateNotReady
+            expr: certmanager_certificate_ready_status{condition!="True"} == 1
+            for: 30m   # first issuance (ACME HTTP-01) takes a few minutes
+            labels: {severity: warning}
+            annotations:
+              summary: Certificate {{ $labels.namespace }}/{{ $labels.name }} is not Ready
+              description: Issuance or renewal has been failing for 30m (condition {{ $labels.condition }}). Check `kubectl describe certificate` and its CertificateRequest/Order.
+      - name: nodes-pods
+        rules:
+          # The default KubeNodePressure is severity=info, which goes to the null receiver. The kubelet evicts pods under pressure.
+          - alert: NodeUnderPressure
+            expr: kube_node_status_condition{job="kube-state-metrics",condition=~"MemoryPressure|DiskPressure|PIDPressure",status="true"} == 1
+            for: 5m
+            labels: {severity: warning}
+            annotations:
+              summary: Node {{ $labels.node }} has {{ $labels.condition }}
+              description: The kubelet reports {{ $labels.condition }} and may evict pods. Check node memory/disk in Grafana and `kubectl describe node {{ $labels.node }}`.
+          # No default alert for OOM kills: KubePodCrashLooping only fires once restarts back off.
+          - alert: ContainerOOMKilled
+            expr: |
+              increase(kube_pod_container_status_restarts_total{job="kube-state-metrics"}[15m]) > 0
+              and on (namespace, pod, container)
+              kube_pod_container_status_last_terminated_reason{job="kube-state-metrics",reason="OOMKilled"} == 1
+            labels: {severity: warning}
+            annotations:
+              summary: Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled
+              description: It hit its memory limit and was restarted in the last 15m. Raise the limit or find the leak.
 
 alertmanager:
   alertmanagerSpec:

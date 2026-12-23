@@ -27,10 +27,26 @@ loki:
     retention_period: 168h      # 7 days, like Prometheus
   ui:
     enabled: false
+  # The ruler runs inside the single binary. It reads rule files from <directory>/<tenant>/ (tenant "fake"
+  # without auth) and sends alerts to the kube-prometheus-stack Alertmanager (Slack routing lives there).
+  rulerConfig:
+    storage:
+      type: local
+      local:
+        directory: /etc/loki/rules
+    alertmanager_url: http://kps-kube-prometheus-stack-alertmanager.monitoring.svc.cluster.local:9093
 
 singleBinary:
   replicas: 1
-  sidecar: false                # rules sidecar: no Loki alert rules from ConfigMaps yet
+  sidecar: false                # no rules sidecar: rules come from the ConfigMap below
+  # ruler.directories only renders its ConfigMaps in Distributed mode, so mount our own.
+  extraVolumes:
+    - name: loki-rules
+      configMap: {name: loki-alert-rules}
+  extraVolumeMounts:
+    - name: loki-rules
+      mountPath: /etc/loki/rules/fake
+      readOnly: true
   nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}
   resources:
     requests: {cpu: 50m, memory: 256Mi}
@@ -66,3 +82,39 @@ test: {enabled: false}          # helm test pod (needs the canary)
 monitoring:
   serviceMonitor:
     enabled: true               # only a scrape config for Prometheus, no extra pods
+
+# LogQL alert rules for the ruler (mounted above). Edits reach the pod without a restart: the kubelet
+# refreshes the ConfigMap volume and the ruler re-reads it every minute.
+# The chart passes extraObjects through tpl, so annotations must not contain "{{": no $labels here.
+# The Slack message already shows the namespace label.
+extraObjects:
+  - apiVersion: v1
+    kind: ConfigMap
+    metadata:
+      name: loki-alert-rules
+    data:
+      alerts.yaml: |
+        groups:
+          - name: logs
+            rules:
+              # !~ level=info|debug: Loki logs every query, including this one, at level=info.
+              - alert: LogErrorRateHigh
+                expr: |
+                  sum by (namespace) (
+                    count_over_time({namespace=~".+"} |~ `(?i)\b(error|fatal|panic)\b` !~ `level=(debug|info)` [5m])
+                  ) > 100
+                for: 10m
+                labels: {severity: warning}
+                annotations:
+                  summary: Over 100 error/fatal/panic log lines per 5 minutes
+                  description: 'Normal is at most ~12 per 5m (Dec 2026). Find the noisy pod in Grafana Explore: sum by (pod) (count_over_time({namespace="<ns>"} |~ "(?i)error" [5m]))'
+              # Go runtime crash output. One panic is enough to alert; repeats also trigger KubePodCrashLooping.
+              - alert: LogPanic
+                expr: |
+                  sum by (namespace, pod, container) (
+                    count_over_time({namespace=~".+"} |~ `^(panic: |fatal error: )` [5m])
+                  ) > 0
+                labels: {severity: warning}
+                annotations:
+                  summary: A container logged a Go panic or fatal runtime error
+                  description: 'The pod and container labels name it. See the stack trace in Grafana Explore: {namespace="<ns>", pod="<pod>"} |= "panic"'

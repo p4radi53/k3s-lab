@@ -48,3 +48,23 @@ metrics, Loki for logs, Alloy to ship them. Grafana is reachable on the tailnet
 - **Decision:** `prometheusOperator.admissionWebhooks.certManager.enabled: true`.
 - **Why:** under Argo CD the chart's admission create/patch hook Jobs (and their RBAC) were
   re-created on every sync, so the controller refreshed `monitoring` every ~2s at ~1.2 CPU.
+
+### 2026-12-23 · Own alert rules on top of the chart defaults; Loki ruler sends to Alertmanager
+- **Decision:** `additionalPrometheusRulesMap.lab-alerts` in the kps values: Argo CD app OutOfSync or
+  Degraded/Missing for 15m, cert-manager certificate expiring (< 21d warning, < 7d critical) or not
+  Ready for 30m, node Memory/Disk/PID pressure as warning, and containers OOMKilled. Argo CD is
+  scraped by a PodMonitor on the application controller; cert-manager by its chart's ServiceMonitor.
+  Loki's ruler (inside the single binary) evaluates LogQL rules from the `loki-alert-rules` ConfigMap
+  (Loki values, `extraObjects`) and sends to `kps-kube-prometheus-stack-alertmanager:9093`, so log
+  alerts share the Slack route.
+- **Why:** the defaults already cover disk filling, memory > 90% and load, but have no Argo CD or
+  cert-manager alerts. They send node pressure only as `info` (null receiver) and have no OOM-kill alert.
+- **Rejected:** a separate Argo CD metrics Service (Argo CD comes from `bootstrap.yml`; changing it
+  means re-running Ansible); the Loki chart's `ruler.directories` (renders its ConfigMaps only in
+  Distributed mode, so the single-binary pod would mount a missing ConfigMap); the rules sidecar
+  (an extra container plus RBAC to read ConfigMaps and Secrets); an OOMKilled log alert (the kernel
+  kills the process; Alloy only ships pod logs, so no such line reaches Loki).
+- **Gotcha:** the Loki chart passes `extraObjects` through `tpl`, so rule annotations there can't
+  use `{{ $labels }}`.
+- **Gotcha:** Loki logs every query at `level=info`, including the ruler's own. The error-rate rule
+  drops `level=info|debug` lines; otherwise it would match its own query text.
