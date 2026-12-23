@@ -40,8 +40,8 @@ alertmanager:
 grafana:
   nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}
   resources:
-    requests: {cpu: 20m, memory: 128Mi}
-    limits: {memory: 256Mi}
+    requests: {cpu: 20m, memory: 256Mi}
+    limits: {memory: 512Mi}   # ~250 MiB right after start; 256 Mi was too tight
   # Password lives in a Secret created once by ansible/bootstrap.yml (never in Git);
   # a chart-generated random password would change on every Argo CD render.
   admin:
