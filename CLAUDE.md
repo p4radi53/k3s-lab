@@ -13,12 +13,12 @@ Start with `docs/README.md` (diagram and map), then the decision log for the par
 
 ## Hard rules
 
-- **Secrets:** never ask the user to paste a secret into chat. `HCLOUD_TOKEN`, `TS_OAUTH_CLIENT_ID`
-  and `TS_OAUTH_CLIENT_SECRET` live in `~/.env` (mode 400). Load only the needed line, for one
+- **Secrets:** never ask the user to paste a secret into chat. `HCLOUD_TOKEN` and `BWS_ACCESS_TOKEN`
+  (Bitwarden machine account) live in `~/.env` (mode 400), with copies of the app secrets as a fallback. Load only the needed line, for one
   command: `HCLOUD_TOKEN="$(grep -E '^HCLOUD_TOKEN=' ~/.env | cut -d= -f2- | tr -d '"')" terraform plan`.
-  If the user needs a secret value, copy it with `pbcopy`; never print it. Cluster Secrets come
-  from `ansible/bootstrap.yml`, except `monitoring/alertmanager-slack`, which is made by hand
-  (see `kubernetes/monitoring/values.yaml`).
+  If the user needs a secret value, copy it with `pbcopy`; never print it. App Secrets come from
+  Bitwarden Secrets Manager through External Secrets (`kubernetes/external-secrets/manifests/`);
+  `ansible/bootstrap.yml` makes only what ESO can't start without (see `docs/decisions/secrets.md`).
 - **Never commit** tokens, Terraform state, `*.tfvars`, private keys or kubeconfig (see
   `.gitignore`). jj snapshots every non-ignored file: check `jj status` / `jj diff` for secrets
   before every describe and push.

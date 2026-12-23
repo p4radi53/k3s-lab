@@ -1,0 +1,32 @@
+# TLS for the Bitwarden SDK server (it only serves HTTPS). A self-signed certificate is enough:
+# only ESO talks to it, inside the cluster, and the ClusterSecretStore trusts it through ca.crt
+# (a self-signed Issuer puts the certificate itself there). The DNS name is a SAN: the Go client
+# rejects certificates that only carry a Common Name.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: bitwarden-selfsigned
+  namespace: external-secrets
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: bitwarden-tls-certs
+  namespace: external-secrets
+spec:
+  secretName: bitwarden-tls-certs   # name the sdk-server chart mounts
+  dnsNames:
+    - bitwarden-sdk-server.external-secrets.svc.cluster.local
+    - bitwarden-sdk-server.external-secrets.svc
+  duration: 8760h    # 1 year; renewed 30 days before expiry
+  renewBefore: 720h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: bitwarden-selfsigned
+    kind: Issuer
+    group: cert-manager.io

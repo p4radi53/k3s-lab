@@ -24,9 +24,11 @@ and the live cluster.
 
 Already fine: Terraform `ignore_changes = [user_data]` means a new auth key doesn't touch a live
 node. The demo image on ghcr.io is public (no pull secret). CI never talks to the cluster.
-Argo CD and all apps come back from Git through `bootstrap.yml`. The `hcloud` Secret is recreated
-from `HCLOUD_TOKEN`, and `tailscale/operator-oauth` from `TS_OAUTH_CLIENT_ID` /
-`TS_OAUTH_CLIENT_SECRET` (the OAuth client is reusable, unlike the node auth key in #4).
+Argo CD and all apps come back from Git through `bootstrap.yml`. It recreates the `hcloud` Secret
+from `HCLOUD_TOKEN` and the Bitwarden machine account token from `BWS_ACCESS_TOKEN`; External
+Secrets then pulls the rest from Bitwarden (Cloudflare, the Tailscale OAuth client, which is
+reusable unlike the node auth key in #4, and the Slack webhook). If Bitwarden is down, those wait;
+`~/.env` still holds copies.
 k3s join token, secrets-encryption key and Argo CD admin password are simply regenerated.
 
 ## Procedure (after the fixes above are decided)
@@ -50,11 +52,13 @@ workspace).
    - `ansible-playbook harden.yml -e ansible_user=root`
    - `ansible-playbook preflight.yml` (on a private-IP failure, see #2)
    - `ansible-playbook k3s.yml`
-   - `HCLOUD_TOKEN=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... CLOUDFLARE_API_TOKEN=... ansible-playbook bootstrap.yml`
-     (all four from `~/.env`, loaded as in the playbook header)
+   - `HCLOUD_TOKEN=... BWS_ACCESS_TOKEN=... ansible-playbook bootstrap.yml`
+     (both from `~/.env`, loaded as in the playbook header)
 10. **Verify.**
     - `kubectl get nodes` shows 2 Ready.
     - `kubectl -n argocd get applications` shows all Synced/Healthy.
+    - `kubectl get clustersecretstore bitwarden` is Ready and `kubectl get externalsecret -A` shows
+      every one SecretSynced.
     - `kubectl -n demo get certificate` shows Ready.
     - `curl -sI http://demo.lab.p4radi53.com/` returns 308 to https; HTTPS returns 200.
     - `hcloud volume list` shows no orphans.

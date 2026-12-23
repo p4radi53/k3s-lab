@@ -1,0 +1,27 @@
+# External Secrets Operator Helm values (applied by Argo CD: kubernetes/argocd/external-secrets.yaml).
+#
+# Only the controller runs. The validating webhook and the cert-controller (which only exists to
+# make the webhook's certificate) are off: two fewer pods on 4 GB nodes, and CRD conversion is off
+# anyway (v1 only). The CRDs' OpenAPI schemas still validate ExternalSecret/SecretStore objects.
+#
+# The Bitwarden SDK server is NOT enabled here: the chart pins sdk-server v0.6.0, which can't keep a
+# login session, so Bitwarden starts answering 429. It's a separate app at v0.8.1
+# (kubernetes/argocd/bitwarden-sdk-server.yaml).
+
+nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}   # main already carries k3s server, Traefik, Argo CD
+
+resources:
+  requests: {cpu: 10m, memory: 48Mi}
+  limits: {memory: 128Mi}
+
+webhook:
+  create: false
+
+certController:
+  create: false
+
+# Scraped by kube-prometheus-stack (its selectors pick up every ServiceMonitor). Alerts on failing
+# syncs are in kubernetes/monitoring/values.yaml (lab-alerts, group external-secrets).
+serviceMonitor:
+  enabled: true
+  renderMode: alwaysRender   # the CRD exists (kube-prometheus-stack); don't depend on Helm's capability check

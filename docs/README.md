@@ -11,6 +11,7 @@ this repo plus a few secrets in `~/.env`.
  │  k3s-lab-main (CX23)                  k3s-lab-worker-1 (CX23)     │
  │  k3s server · Traefik (hostPort)      monitoring · Loki · operator│
  │  Argo CD · cert-manager · CCM/CSI     demo app · traefik-internal │
+ │                                       external-secrets            │
  └───────────────▲───────────────────────────────▲──────────────────┘
                  │ Tailscale (admin: SSH, kubectl)│ Tailscale (*.int.lab → traefik-internal)
                  └────────────── your Mac ────────┘
@@ -21,6 +22,7 @@ this repo plus a few secrets in `~/.env`.
 | Infrastructure (servers, network, firewalls) | Terraform | `terraform/` |
 | Hosts (hardening, k3s) and cluster bootstrap | Ansible | `ansible/` |
 | Everything inside the cluster | Argo CD (app of apps) | `kubernetes/` |
+| App secrets (pulled into Secrets) | Bitwarden Secrets Manager + External Secrets | `kubernetes/external-secrets/` |
 | Checks | GitHub Actions (static only) | `.github/workflows/` |
 | Protection of `main` (PR + green CI) | GitHub repository ruleset | `.github/rulesets/` |
 
@@ -36,9 +38,11 @@ this repo plus a few secrets in `~/.env`.
     Encrypt (HTTP-01, DNS-01), DNS, demo app
   - [observability.md](decisions/observability.md): kube-prometheus-stack, Grafana, Loki, Alloy
   - [tailscale-operator.md](decisions/tailscale-operator.md): the operator, tags, ProxyClass
+  - [secrets.md](decisions/secrets.md): Bitwarden Secrets Manager, External Secrets Operator, SDK server
 - `runbooks/`: commands in order. [rebuild.md](runbooks/rebuild.md) (destroy and rebuild from Git).
 - `backlog/`: one file per planned change (problem, proposed solution, costs).
   - [internal-ingress.md](backlog/internal-ingress.md) (done; follow-ups listed there)
+  - [secrets-to-bitwarden.md](backlog/secrets-to-bitwarden.md) (in progress)
 
 How the components work is left to their official docs and the comments in the manifests; these
 docs keep only what exists nowhere else: why, what was rejected, and what bit us.

@@ -107,6 +107,17 @@ jobs:
           helm template traefik-internal traefik/traefik --version 43.3.1 -n traefik-internal --skip-crds \
             -f kubernetes/traefik-internal/values.yaml \
             | kubeconform -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS" -
+      - name: external-secrets chart with our values
+        run: |
+          helm repo add external-secrets https://charts.external-secrets.io
+          helm template external-secrets external-secrets/external-secrets --version 3.0.0 -n external-secrets \
+            -f kubernetes/external-secrets/values.yaml \
+            | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
+      - name: bitwarden-sdk-server chart with our values
+        run: |
+          helm template bitwarden-sdk-server oci://ghcr.io/external-secrets/charts/bitwarden-sdk-server --version v0.8.1 -n external-secrets \
+            -f kubernetes/bitwarden-sdk-server/values.yaml \
+            | kubeconform -strict -summary -schema-location default -schema-location "$CRD_SCHEMAS" -
 
   shell:
     runs-on: ubuntu-24.04

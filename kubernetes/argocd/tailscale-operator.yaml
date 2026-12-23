@@ -1,5 +1,5 @@
 # Tailscale Kubernetes Operator: exposes cluster Services/Ingresses on the tailnet (Grafana first).
-# Chart from Tailscale, values from this repo. OAuth Secret comes from ansible/bootstrap.yml.
+# Chart from Tailscale, values from this repo. OAuth Secret comes from Bitwarden (External Secrets).
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:

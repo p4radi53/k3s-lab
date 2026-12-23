@@ -1,0 +1,27 @@
+# Hetzner API token + network name for the CCM and the CSI driver. ansible/bootstrap.yml creates this
+# Secret on a fresh cluster (the CCM must run before ESO can); from then on ESO keeps it in sync with
+# Bitwarden secret "hcloud-token". The network name is not secret: a template literal.
+# Orphan matters most here: if this ExternalSecret went away with Owner, the Secret would be deleted
+# and the CCM/CSI would lose their token.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: hcloud
+  namespace: kube-system
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: bitwarden
+  target:
+    name: hcloud
+    creationPolicy: Orphan
+    template:
+      engineVersion: v2
+      data:
+        token: "{{ .token }}"
+        network: k3s-lab   # = hcloud_network in ansible/bootstrap.yml and the network in terraform/
+  data:
+    - secretKey: token
+      remoteRef:
+        key: hcloud-token

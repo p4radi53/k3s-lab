@@ -104,6 +104,23 @@ additionalPrometheusRulesMap:
             annotations:
               summary: Container {{ $labels.container }} in {{ $labels.namespace }}/{{ $labels.pod }} was OOMKilled
               description: It hit its memory limit and was restarted in the last 15m. Raise the limit or find the leak.
+      - name: external-secrets
+        rules:
+          # A failed sync keeps the last good Secret, so nothing breaks at once: rotations and rebuilds do.
+          - alert: ExternalSecretNotSynced
+            expr: externalsecret_status_condition{condition="Ready",status="False"} == 1
+            for: 30m
+            labels: {severity: warning}
+            annotations:
+              summary: ExternalSecret {{ $labels.namespace }}/{{ $labels.name }} is not syncing from Bitwarden
+              description: The Secret keeps its last value. Check `kubectl -n {{ $labels.namespace }} describe externalsecret {{ $labels.name }}` (wrong secret name, Bitwarden down, expired machine account token).
+          - alert: ClusterSecretStoreNotReady
+            expr: clustersecretstore_status_condition{condition="Ready",status="False"} == 1
+            for: 30m
+            labels: {severity: warning}
+            annotations:
+              summary: ClusterSecretStore {{ $labels.name }} can't reach Bitwarden
+              description: No ExternalSecret can sync. Check `kubectl describe clustersecretstore {{ $labels.name }}`, the bitwarden-sdk-server pod and its TLS Secret, and the token in external-secrets/bitwarden-access-token.
 
 alertmanager:
   alertmanagerSpec:
@@ -111,8 +128,8 @@ alertmanager:
     resources:
       requests: {cpu: 10m, memory: 32Mi}
       limits: {memory: 64Mi}
-    # Slack incoming-webhook URL, created by hand (never in Git):
-    #   kubectl -n monitoring create secret generic alertmanager-slack --from-file=webhook-url=...
+    # Slack incoming-webhook URL, from Bitwarden through External Secrets
+    # (kubernetes/external-secrets/manifests/alertmanager-slack.yaml).
     # Mounted at /etc/alertmanager/secrets/alertmanager-slack/. The pod won't start without it.
     secrets: [alertmanager-slack]
   # Helm merges this into the chart's default config: global and inhibit_rules stay as they are,
