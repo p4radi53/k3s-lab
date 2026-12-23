@@ -1,4 +1,5 @@
-# Overrides for the Traefik chart bundled with k3s: hostPort 80/443 on main, no LoadBalancer.
+# Overrides for the Traefik chart bundled with k3s: hostPort 80/443 on main, no LoadBalancer,
+# HTTP -> HTTPS redirect (except ACME HTTP-01 challenges).
 #
 # Applied by Argo CD (kubernetes/argocd/traefik-config.yaml).
 apiVersion: helm.cattle.io/v1
@@ -13,6 +14,13 @@ spec:
     ports:
       web:
         hostPort: 80
+        allowACMEByPass: true  # keep /.well-known/acme-challenge/ on HTTP for cert-manager's solver
+        http:
+          redirections:        # chart >= v39: nested under http
+            entryPoint:
+              to: websecure
+              scheme: https
+              permanent: true  # 301
       websecure:
         hostPort: 443
     service:
