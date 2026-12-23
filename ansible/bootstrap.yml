@@ -5,6 +5,7 @@
 #
 # - Secret "hcloud" (token + network) piped to kubectl on stdin: not in argv, not on disk.
 #   Also used by the CSI driver (kubernetes/hcloud-csi).
+# - Secret "monitoring/grafana-admin": random Grafana password, created once (kubernetes/monitoring).
 # - Hetzner CCM via k3s's helm-controller: sets node IPs/labels, removes the "uninitialized"
 #   taint. Until it runs no ordinary pod (Argo CD included) can schedule, hence bootstrap.
 #   Routes off (flannel VXLAN does pod networking), load balancers off (no paid LB).
@@ -43,6 +44,37 @@
             network: {{ hcloud_network | b64encode }}
       register: secret
       changed_when: "'unchanged' not in secret.stdout"
+      no_log: true
+
+    - name: Namespace monitoring
+      ansible.builtin.command: k3s kubectl create namespace monitoring
+      register: monitoring_ns
+      changed_when: monitoring_ns.rc == 0
+      failed_when: monitoring_ns.rc != 0 and 'AlreadyExists' not in monitoring_ns.stderr
+
+    - name: Look for the Grafana admin Secret
+      ansible.builtin.command: k3s kubectl -n monitoring get secret grafana-admin
+      register: grafana_secret
+      changed_when: false
+      failed_when: false
+
+    # Random password generated once, then kept: re-running bootstrap never rotates it.
+    # Read it with: kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
+    - name: Secret monitoring/grafana-admin
+      ansible.builtin.command:
+        cmd: k3s kubectl apply -f -
+        stdin: |
+          apiVersion: v1
+          kind: Secret
+          metadata:
+            name: grafana-admin
+            namespace: monitoring
+          type: Opaque
+          data:
+            admin-user: {{ 'admin' | b64encode }}
+            admin-password: {{ lookup('ansible.builtin.password', '/dev/null', length=24, chars=['ascii_letters', 'digits']) | b64encode }}
+      when: grafana_secret.rc != 0
+      changed_when: true
       no_log: true
 
     - name: Hetzner CCM (HelmChart)

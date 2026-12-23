@@ -77,6 +77,12 @@ jobs:
           helm template cert-manager jetstack/cert-manager --version v1.22.0 -n cert-manager \
             -f kubernetes/cert-manager/values.yaml \
             | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
+      - name: kube-prometheus-stack chart with our values
+        run: |
+          helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+          helm template kps prometheus-community/kube-prometheus-stack --version 96.9.4 -n monitoring \
+            -f kubernetes/monitoring/values.yaml \
+            | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
 
   shell:
     runs-on: ubuntu-24.04
