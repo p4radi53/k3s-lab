@@ -1,0 +1,30 @@
+# Tailscale Kubernetes Operator: exposes cluster Services/Ingresses on the tailnet (Grafana first).
+# Chart from Tailscale, values from this repo. OAuth Secret comes from ansible/bootstrap.yml.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tailscale-operator
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://pkgs.tailscale.com/helmcharts
+      chart: tailscale-operator
+      targetRevision: 1.106.6   # same Tailscale version as the nodes (cloud-init)
+      helm:
+        releaseName: tailscale-operator
+        valueFiles:
+          - $values/kubernetes/tailscale-operator/values.yaml
+    - repoURL: https://github.com/p4radi53/k3s-lab.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: tailscale
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true   # bootstrap.yml normally creates it first (for the OAuth Secret)
+      - ServerSideApply=true   # the tailscale.com CRDs are too large for client-side apply

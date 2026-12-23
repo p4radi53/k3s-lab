@@ -19,12 +19,14 @@ and the live cluster.
 | 6 | **SSH host keys change.** | Ansible stops with "REMOTE HOST IDENTIFICATION HAS CHANGED". | `ssh-keygen -R k3s-lab-main; ssh-keygen -R 10.0.1.20` (plus any IP entries) before the first playbook run. |
 | 7 | **Orphaned Hetzner volumes.** `hcloud-volumes` has `reclaimPolicy: Delete`, but the CSI driver can only delete a volume while the cluster is alive. | Volumes survive `terraform destroy` and keep costing money. | Before destroy: `kubectl get pvc -A` and delete PVCs whose data you don't need, or afterwards remove leftovers with `hcloud volume list` / `hcloud volume delete`. Back up anything worth keeping first (phase 3 backups). |
 | 8 | **Let's Encrypt prod limit.** Each rebuild issues a new prod cert for `demo.lab.p4radi53.com` (5 duplicates/week). Two were issued on 2026-12-23. | One rebuild is fine; repeated rebuilds in a week are not. | Switch the demo Ingress to `letsencrypt-staging` while testing rebuilds, or keep it to one rebuild per week. |
+| 9 | **Operator devices taken.** The Tailscale operator's devices (`k3s-lab-operator`, `grafana`) stay in the tailnet after destroy; their state Secrets die with the cluster. | New devices register as `k3s-lab-operator-1` / `grafana-1`, so https://grafana.<tailnet>.ts.net stops working. | Remove both devices in the admin console together with `k3s-lab-main` (#3). |
 
 Already fine: Terraform `ignore_changes = [user_data]` means a new auth key doesn't touch a live
 node. The demo image on ghcr.io is public (no pull secret). CI never talks to the cluster.
 Argo CD and all apps come back from Git through `bootstrap.yml`. The `hcloud` Secret is recreated
-from `HCLOUD_TOKEN`. k3s join token, secrets-encryption key and Argo CD admin password are
-simply regenerated.
+from `HCLOUD_TOKEN`, and `tailscale/operator-oauth` from `TS_OAUTH_CLIENT_ID` /
+`TS_OAUTH_CLIENT_SECRET` (the OAuth client is reusable, unlike the node auth key in #4).
+k3s join token, secrets-encryption key and Argo CD admin password are simply regenerated.
 
 ## Procedure (after the fixes above are decided)
 
@@ -36,7 +38,8 @@ workspace).
 2. **Plan the destroy.** `terraform plan -destroy`. Review it, and the cost change, with the user
    before applying.
 3. **Destroy.** `terraform destroy`.
-4. **Tailscale.** Delete the old `k3s-lab-main` device (#3) and create a new auth key (#4).
+4. **Tailscale.** Delete the old `k3s-lab-main`, `k3s-lab-operator` and `grafana` devices
+   (#3, #9) and create a new auth key (#4).
 5. **DNS.** Without fix #1: wait for apply, then point the Cloudflare A record at the new main IP.
 6. **Apply.** `terraform plan` → review → `terraform apply` (HCLOUD_TOKEN and the auth key
    loaded only for that command).
@@ -46,10 +49,13 @@ workspace).
    - `ansible-playbook harden.yml -e ansible_user=root`
    - `ansible-playbook preflight.yml` (on a private-IP failure, see #2)
    - `ansible-playbook k3s.yml`
-   - `HCLOUD_TOKEN=... ansible-playbook bootstrap.yml`
+   - `HCLOUD_TOKEN=... TS_OAUTH_CLIENT_ID=... TS_OAUTH_CLIENT_SECRET=... ansible-playbook bootstrap.yml`
+     (all three from `~/.env`, loaded as in the playbook header)
 10. **Verify.**
     - `kubectl get nodes` shows 2 Ready.
     - `kubectl -n argocd get applications` shows all Synced/Healthy.
     - `kubectl -n demo get certificate` shows Ready.
     - `curl -sI http://demo.lab.p4radi53.com/` returns 308 to https; HTTPS returns 200.
     - `hcloud volume list` shows no orphans.
+    - `kubectl -n tailscale get pods` shows the operator and `ts-kps-grafana-*` proxy Running;
+      https://grafana.<tailnet>.ts.net opens.

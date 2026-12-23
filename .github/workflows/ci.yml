@@ -95,6 +95,12 @@ jobs:
           helm template alloy grafana/alloy --version 1.17.0 -n monitoring \
             -f kubernetes/alloy/values.yaml \
             | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
+      - name: tailscale-operator chart with our values
+        run: |
+          helm repo add tailscale https://pkgs.tailscale.com/helmcharts
+          helm template tailscale-operator tailscale/tailscale-operator --version 1.106.6 -n tailscale \
+            -f kubernetes/tailscale-operator/values.yaml \
+            | kubeconform -strict -summary -skip CustomResourceDefinition -schema-location default -schema-location "$CRD_SCHEMAS" -
 
   shell:
     runs-on: ubuntu-24.04

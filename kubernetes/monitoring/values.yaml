@@ -57,6 +57,18 @@ grafana:
       access: proxy
       url: http://loki.monitoring.svc.cluster.local:3100
       editable: false
+  # Tailnet-only access: https://grafana.<tailnet>.ts.net (no port-forward, nothing public).
+  # The Tailscale operator (kubernetes/tailscale-operator) owns the "tailscale" IngressClass and
+  # starts a proxy pod (tag:k8s) with a Let's Encrypt cert for the MagicDNS name.
+  # tls.hosts[0] is the device name; no rule host, so the chart renders one host-less "/" rule.
+  ingress:
+    enabled: true
+    ingressClassName: tailscale
+    hosts: []
+    path: /
+    pathType: Prefix   # the only path type the operator supports
+    tls:
+      - hosts: [grafana]
 
 prometheusOperator:
   nodeSelector: {kubernetes.io/hostname: k3s-lab-worker-1}
