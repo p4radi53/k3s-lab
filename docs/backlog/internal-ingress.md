@@ -41,8 +41,6 @@ private:  *.int.lab.p4radi53.com  → 100.x.y.z       → traefik-internal  (tai
 
 - Automate the `*.int.lab` (and `*.lab`) Cloudflare records: external-dns (reads the Service's
   tailnet IP) or the Terraform Cloudflare provider. Today both are set by hand.
-- Switch the wildcard `Certificate` from `letsencrypt-dns-staging` to `letsencrypt-dns-prod` once the
-  staging one is Ready.
 - Move Prometheus, Alertmanager and Argo CD UIs behind `traefik-internal`.
 - Optional: ServiceMonitor for traefik-internal's metrics; move the remaining Tailscale proxies to
   ProxyClass `worker-small`.
