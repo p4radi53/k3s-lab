@@ -2,8 +2,7 @@
 # reachable on the tailnet, so HTTP-01 can't work). Only "*.int.lab.p4radi53.com" lands in the CT
 # logs, not the individual app names. Used as Traefik's default certificate (TLSStore in values.yaml).
 #
-# Staging first (CLAUDE.md: test new hosts on staging). Switch issuerRef to letsencrypt-dns-prod once
-# the staging certificate is Ready.
+# Tested on letsencrypt-dns-staging first (CLAUDE.md: test new hosts on staging), now on prod.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -15,4 +14,4 @@ spec:
     - "*.int.lab.p4radi53.com"
   issuerRef:
     kind: ClusterIssuer
-    name: letsencrypt-dns-staging
+    name: letsencrypt-dns-prod
